@@ -66,6 +66,30 @@ export function parseApiError(
   };
 }
 
+export function isBookingTestRecord(booking?: BookingRecord | null): boolean {
+  if (!booking) return false;
+  if (booking.isTest === true || booking.is_test === true) return true;
+  if (booking.metadataJson?.is_test === true) return true;
+  return String(booking.notes || "").includes("[TEST_BOOKING]");
+}
+
+export async function setBookingsTestFlag(
+  identifiers: string[],
+  isTest: boolean
+): Promise<{ updatedCount: number; error: string | null }> {
+  const res = await apiFetch<any>("/api/bookings/admin/test-flag", {
+    method: "POST",
+    body: JSON.stringify({ identifiers, is_test: isTest }),
+  });
+  if (res.error) {
+    return { updatedCount: 0, error: res.error };
+  }
+  return {
+    updatedCount: Number(res.data?.updatedCount ?? identifiers.length),
+    error: null,
+  };
+}
+
 /**
  * Fetches server-paginated and filtered bookings from FastAPI backend.
  * Never downloads full dataset; query parameters govern database LIMIT and OFFSET.

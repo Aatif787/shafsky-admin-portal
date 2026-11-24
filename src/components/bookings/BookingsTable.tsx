@@ -1,10 +1,18 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Trash2,
+  FlaskConical,
+  CheckSquare,
+  Square,
+} from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "./BookingStatusBadge";
 import { formatOperationalDateTime, formatCurrencyINR } from "../../lib/dateUtils";
 import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../../lib/bookingEnquiry";
+import { isBookingTestRecord } from "../../api/bookings";
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
@@ -16,6 +24,11 @@ interface BookingsTableProps {
   isLoading: boolean;
   canRecycle?: boolean;
   onRecycle?: (booking: BookingRecord) => void;
+  selectedRefs?: Set<string>;
+  onToggleSelect?: (bookingRef: string) => void;
+  onToggleSelectAll?: () => void;
+  onToggleTestFlag?: (booking: BookingRecord) => void;
+  isTagging?: boolean;
 }
 
 export const BookingsTable: React.FC<BookingsTableProps> = ({
@@ -28,115 +41,219 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   isLoading,
   canRecycle = false,
   onRecycle,
+  selectedRefs,
+  onToggleSelect,
+  onToggleSelectAll,
+  onToggleTestFlag,
+  isTagging = false,
 }) => {
   const navigate = useNavigate();
   const startRecord = totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0;
   const endRecord = Math.min(currentPage * pageSize, totalItems);
+  const allSelected =
+    Boolean(selectedRefs) &&
+    bookings.length > 0 &&
+    bookings.every((b) => selectedRefs?.has(b.bookingRef));
 
   return (
-    <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-xs">
+    <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[980px] text-left text-xs">
+        <table className="w-full text-left text-xs">
           <thead className="sticky top-0 bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3 font-semibold">Booking</th>
-              <th className="px-4 py-3 font-semibold">Passenger</th>
-              <th className="px-4 py-3 font-semibold">Flight</th>
-              <th className="px-4 py-3 font-semibold">Route</th>
-              <th className="px-4 py-3 font-semibold">Travel date</th>
-              <th className="px-4 py-3 font-semibold">Service</th>
-              <th className="px-4 py-3 font-semibold">Amount</th>
-              <th className="px-4 py-3 font-semibold">Payment</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
-              <th className="px-4 py-3 font-semibold">Created</th>
-              {canRecycle ? <th className="px-3 py-3 font-semibold text-right"> </th> : null}
+              {selectedRefs && (
+                <th className="pl-4 pr-2 py-3.5 w-10">
+                  <button
+                    type="button"
+                    onClick={onToggleSelectAll}
+                    aria-label="Select all bookings on page"
+                    className="opacity-70 hover:opacity-100"
+                  >
+                    {allSelected ? (
+                      <CheckSquare className="h-4 w-4 text-[#0c4a5b]" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </button>
+                </th>
+              )}
+              <th className="px-4 py-3.5 font-semibold">Booking & Service</th>
+              <th className="px-4 py-3.5 font-semibold">Passenger</th>
+              <th className="px-4 py-3.5 font-semibold">Flight & Travel Date</th>
+              <th className="px-4 py-3.5 font-semibold">Amount & Payment</th>
+              <th className="px-4 py-3.5 font-semibold">Status</th>
+              <th className="px-4 py-3.5 font-semibold text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && bookings.length === 0 ? (
-              [1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              [1, 2, 3, 4, 5, 6].map((i) => (
                 <tr key={i}>
-                  <td colSpan={canRecycle ? 11 : 10} className="px-4 py-3">
-                    <div className="h-6 bg-slate-100 animate-pulse rounded-md" />
+                  <td colSpan={selectedRefs ? 7 : 6} className="px-4 py-3.5">
+                    <div className="h-7 bg-slate-100 animate-pulse rounded-lg" />
                   </td>
                 </tr>
               ))
             ) : !isLoading && bookings.length === 0 ? (
               <tr>
-                <td colSpan={canRecycle ? 11 : 10} className="px-4 py-12 text-center text-slate-500">
-                  No bookings found.
+                <td colSpan={selectedRefs ? 7 : 6} className="px-4 py-12 text-center text-slate-500">
+                  No bookings found in this view.
                 </td>
               </tr>
             ) : (
               bookings.map((booking) => {
                 const quote = isQuoteEnquiry(booking);
+                const isTest = isBookingTestRecord(booking);
+                const checked = selectedRefs?.has(booking.bookingRef) ?? false;
                 const travelDate = quote
-                  ? enquiryServiceDate(booking) || formatOperationalDateTime(booking.departureTime || booking.createdAt)
+                  ? enquiryServiceDate(booking) ||
+                    formatOperationalDateTime(booking.departureTime || booking.createdAt)
                   : formatOperationalDateTime(booking.departureTime || booking.createdAt);
+                const routeLabel = quote
+                  ? enquiryRouteLabel(booking)
+                  : `${booking.originCode || "—"} → ${booking.destCode || "—"}`;
+                const serviceLabel =
+                  booking.metadataJson?.package ||
+                  booking.serviceCategory ||
+                  booking.serviceType ||
+                  "Airport Assistance";
 
                 return (
                   <tr
                     key={booking.id}
                     onClick={() => navigate(`/bookings/${booking.bookingRef}`)}
-                    className="hover:bg-lime-50/30 cursor-pointer transition-colors group"
+                    className="hover:bg-slate-50/80 cursor-pointer transition-colors group"
                   >
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800 group-hover:text-lime-700 transition-colors">
-                      {booking.bookingRef}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{booking.passengerName}</div>
-                      <div className="text-[11px] text-slate-500">{booking.passengerEmail}</div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-slate-700 font-medium">{booking.flightNum || "—"}</td>
-                    <td className="px-4 py-3 font-mono text-slate-700">
-                      {quote ? enquiryRouteLabel(booking) : `${booking.originCode || "—"} → ${booking.destCode || "—"}`}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {travelDate}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700 font-medium">
-                      {booking.metadataJson?.package || booking.serviceCategory || booking.serviceType || "—"}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums font-semibold text-slate-900">
-                      {quote ? (
-                        <span className="text-slate-500 font-normal italic">Quote only</span>
-                      ) : (
-                        formatCurrencyINR(booking.totalAmount)
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-medium ${
-                        quote ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-700"
-                      }`}>
-                        {quote ? "Enquiry" : (booking.metadataJson?.payment_status || "—").toString()}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <BookingStatusBadge status={booking.status} />
-                    </td>
-                  <td className="px-4 py-3 text-slate-500 text-[11px]">
-                    {formatOperationalDateTime(booking.createdAt)}
-                  </td>
-                  {canRecycle ? (
-                    <td className="px-3 py-3 text-right">
-                      <button
-                        type="button"
-                        title="Move to bin"
-                        aria-label={`Move ${booking.bookingRef} to bin`}
+                    {selectedRefs && (
+                      <td
+                        className="pl-4 pr-2 py-3.5"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onRecycle?.(booking);
+                          onToggleSelect?.(booking.bookingRef);
                         }}
-                        className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
                       >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                        <button
+                          type="button"
+                          aria-label={`Select ${booking.bookingRef}`}
+                          className="opacity-75 hover:opacity-100"
+                        >
+                          {checked ? (
+                            <CheckSquare className="h-4 w-4 text-[#0c4a5b]" />
+                          ) : (
+                            <Square className="h-4 w-4 text-slate-400" />
+                          )}
+                        </button>
+                      </td>
+                    )}
+
+                    {/* Booking Ref & Service */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline">
+                          {booking.bookingRef}
+                        </span>
+                        {isTest && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30">
+                            TEST
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[200px]">
+                        {serviceLabel}
+                      </div>
                     </td>
-                  ) : null}
-                </tr>
-              );
-            })
-          )}
+
+                    {/* Passenger */}
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-900">{booking.passengerName}</div>
+                      <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                        {booking.passengerPhone || booking.passengerEmail}
+                      </div>
+                    </td>
+
+                    {/* Flight & Route & Travel Date */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800 font-medium">
+                        <span>{routeLabel}</span>
+                        {booking.flightNum && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
+                            {booking.flightNum}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{travelDate}</div>
+                    </td>
+
+                    {/* Amount & Payment */}
+                    <td className="px-4 py-3.5">
+                      <div className="tabular-nums font-semibold text-slate-900">
+                        {quote ? (
+                          <span className="text-slate-500 font-normal italic">Quote only</span>
+                        ) : (
+                          formatCurrencyINR(booking.totalAmount)
+                        )}
+                      </div>
+                      <span
+                        className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                          quote
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {quote
+                          ? "Enquiry"
+                          : (booking.metadataJson?.payment_status || "—").toString()}
+                      </span>
+                    </td>
+
+                    {/* Status */}
+                    <td className="px-4 py-3.5">
+                      <BookingStatusBadge status={booking.status} />
+                    </td>
+
+                    {/* Actions */}
+                    <td
+                      className="px-4 py-3.5 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {onToggleTestFlag && (
+                          <button
+                            type="button"
+                            disabled={isTagging}
+                            title={isTest ? "Move back to Live Bookings" : "Mark as Test Booking"}
+                            aria-label={
+                              isTest
+                                ? `Move ${booking.bookingRef} back to Live`
+                                : `Mark ${booking.bookingRef} as Test`
+                            }
+                            onClick={() => onToggleTestFlag(booking)}
+                            className={`inline-flex rounded-lg p-1.5 transition-colors ${
+                              isTest
+                                ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25"
+                                : "text-slate-400 hover:bg-amber-50 hover:text-amber-700"
+                            }`}
+                          >
+                            <FlaskConical className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canRecycle && (
+                          <button
+                            type="button"
+                            title="Move to bin"
+                            aria-label={`Move ${booking.bookingRef} to bin`}
+                            onClick={() => onRecycle?.(booking)}
+                            className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
@@ -172,7 +289,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                   disabled={isLoading}
                   className={`min-w-[30px] h-7 rounded-lg text-xs font-semibold transition-all ${
                     pageNum === currentPage
-                      ? "bg-lime-600 text-white shadow-xs"
+                      ? "bg-[#0b1b2b] text-white shadow-xs"
                       : "text-slate-600 hover:bg-white hover:text-slate-900 border border-transparent hover:border-slate-200"
                   }`}
                 >

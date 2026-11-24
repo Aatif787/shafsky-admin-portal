@@ -40,6 +40,8 @@ export interface BookingRecord {
   status: "CONFIRMED" | "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | string;
   version: number;
   notes?: string | null;
+  isTest?: boolean;
+  is_test?: boolean;
   createdAt: string;
   deletedAt?: string | null;
   deletedByUserId?: string | null;

@@ -1,12 +1,17 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { fetchAdminBookings, recycleBooking } from "../api/bookings";
+import {
+  fetchAdminBookings,
+  recycleBooking,
+  isBookingTestRecord,
+  setBookingsTestFlag,
+} from "../api/bookings";
 import { BookingsFilters } from "../components/bookings/BookingsFilters";
 import { BookingsTable } from "../components/bookings/BookingsTable";
 import { RecycleBookingModal } from "../components/bookings/BookingActionModals";
 import type { BookingRecord } from "../types/dashboard";
 import type { BookingListFilters } from "../types/booking";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FlaskConical, RefreshCw } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 
 const PAGE_SIZE = 25;
@@ -31,6 +36,10 @@ export const Bookings: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [datasetTab, setDatasetTab] = useState<"live" | "test" | "all">("live");
+  const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
+  const [isTagging, setIsTagging] = useState(false);
 
   const [filters, setFilters] = useState<BookingListFilters>({
     ...EMPTY_FILTERS,
@@ -98,6 +107,7 @@ export const Bookings: React.FC = () => {
         setBookings(res.data.items);
         setTotal(res.data.total);
         setTotalPages(res.data.totalPages);
+        setSelectedRefs(new Set());
       }
 
       setIsLoading(false);
@@ -108,7 +118,39 @@ export const Bookings: React.FC = () => {
   useEffect(() => {
     loadBookings(currentPage, filters, debouncedSearch);
     return () => abortControllerRef.current?.abort();
-  }, [currentPage, filters.status, filters.serviceCategory, filters.dateFrom, filters.dateTo, debouncedSearch, loadBookings]);
+  }, [
+    currentPage,
+    filters.status,
+    filters.serviceCategory,
+    filters.dateFrom,
+    filters.dateTo,
+    debouncedSearch,
+    loadBookings,
+  ]);
+
+  const { visibleBookings, liveCount, testCount } = useMemo(() => {
+    const live = bookings.filter((b) => !isBookingTestRecord(b));
+    const test = bookings.filter((b) => isBookingTestRecord(b));
+    return {
+      visibleBookings: datasetTab === "live" ? live : datasetTab === "test" ? test : bookings,
+      liveCount: live.length,
+      testCount: test.length,
+    };
+  }, [bookings, datasetTab]);
+
+  const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
+    if (!refs.length || isTagging) return;
+    setIsTagging(true);
+    setRecycleError(null);
+    const res = await setBookingsTestFlag(refs, isTest);
+    setIsTagging(false);
+    if (res.error) {
+      setRecycleError(res.error);
+      return;
+    }
+    setSelectedRefs(new Set());
+    await loadBookings(currentPage, filters, debouncedSearch);
+  };
 
   const handleRecycle = async () => {
     if (!recycleTarget || recycleLoading) return;
@@ -124,8 +166,84 @@ export const Bookings: React.FC = () => {
     await loadBookings(currentPage, filters, debouncedSearch);
   };
 
+  const toggleSelectRef = (ref: string) => {
+    setSelectedRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ref)) next.delete(ref);
+      else next.add(ref);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    const allSelected =
+      visibleBookings.length > 0 && visibleBookings.every((b) => selectedRefs.has(b.bookingRef));
+    if (allSelected) {
+      setSelectedRefs(new Set());
+    } else {
+      setSelectedRefs(new Set(visibleBookings.map((b) => b.bookingRef)));
+    }
+  };
+
   return (
     <div className="space-y-5 pb-8">
+      {/* Live vs Test Segmented Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Bookings</h2>
+          <p className="text-xs mt-0.5" style={{ color: "var(--portal-muted)" }}>
+            Real customer reservations are separated cleanly from internal test bookings.
+          </p>
+        </div>
+
+        <div
+          className="inline-flex items-center p-1 rounded-xl border self-start"
+          style={{
+            backgroundColor: "var(--portal-surface-2)",
+            borderColor: "var(--portal-border)",
+          }}
+          role="tablist"
+        >
+          {(
+            [
+              { id: "live", label: "Live Bookings", count: liveCount },
+              { id: "test", label: "Test Bookings", count: testCount },
+              { id: "all", label: "All", count: bookings.length },
+            ] as const
+          ).map((tab) => {
+            const active = datasetTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setDatasetTab(tab.id);
+                  setSelectedRefs(new Set());
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  active ? "shadow-sm" : "opacity-75 hover:opacity-100"
+                }`}
+                style={{
+                  backgroundColor: active ? "var(--portal-surface)" : "transparent",
+                  color: active
+                    ? tab.id === "test"
+                      ? "#b45309"
+                      : "var(--portal-text)"
+                    : "var(--portal-muted)",
+                }}
+              >
+                <span>{tab.label}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-500/10">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <BookingsFilters
         filters={filters}
         onFiltersChange={setFilters}
@@ -133,6 +251,45 @@ export const Bookings: React.FC = () => {
         isLoading={isLoading}
         onRefresh={() => loadBookings(currentPage, filters, debouncedSearch)}
       />
+
+      {/* Bulk Live/Test Action Bar */}
+      {selectedRefs.size > 0 && (
+        <div className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#0b1b2b] text-white border border-[#c5a059]/35 shadow-sm">
+          <div className="text-xs font-medium flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-[#c5a059]/20 text-[#d4b26a] font-mono font-semibold">
+              {selectedRefs.size}
+            </span>
+            <span>selected</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isTagging}
+              onClick={() => handleToggleTestFlag(Array.from(selectedRefs), true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition disabled:opacity-50"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Mark as Test
+            </button>
+            <button
+              type="button"
+              disabled={isTagging}
+              onClick={() => handleToggleTestFlag(Array.from(selectedRefs), false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Move to Live
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedRefs(new Set())}
+              className="px-2.5 py-1.5 text-xs text-white/70 hover:text-white"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="border border-rose-200 bg-rose-50 rounded-xl p-4 flex items-start gap-3 shadow-xs">
@@ -159,7 +316,7 @@ export const Bookings: React.FC = () => {
 
       {!error && (
         <BookingsTable
-          bookings={bookings}
+          bookings={visibleBookings}
           currentPage={currentPage}
           totalPages={totalPages}
           pageSize={PAGE_SIZE}
@@ -175,6 +332,13 @@ export const Bookings: React.FC = () => {
             setRecycleError(null);
             setRecycleTarget(booking);
           }}
+          selectedRefs={selectedRefs}
+          onToggleSelect={toggleSelectRef}
+          onToggleSelectAll={toggleSelectAll}
+          onToggleTestFlag={(booking) =>
+            handleToggleTestFlag([booking.bookingRef], !isBookingTestRecord(booking))
+          }
+          isTagging={isTagging}
         />
       )}
 

@@ -4,9 +4,32 @@ import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { buildApiUrl, isNgrokBackend } from "../../api/config";
 
+const THEME_KEY = "shafsky_admin_portal_theme";
+
 export const AdminLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendLive, setBackendLive] = useState<boolean | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "light";
+  });
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      try {
+        window.localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -31,15 +54,19 @@ export const AdminLayout: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-aviation-950 flex">
+    <div className="admin-shell min-h-screen flex" data-theme={theme}>
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         backendLive={backendLive}
       />
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-[248px]">
-        <Header onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 p-4 sm:p-6 w-full">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-[256px]">
+        <Header
+          onMenuClick={() => setSidebarOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+        <main className="flex-1 p-5 sm:p-7 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>
