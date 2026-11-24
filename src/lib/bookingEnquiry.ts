@@ -17,29 +17,34 @@ export function isQuoteEnquiry(booking: BookingRecord | null | undefined): boole
   return amount === 0 && !airportLike && !booking.flightNum;
 }
 
+function toText(v: unknown): string {
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number") return String(v);
+  return "";
+}
+
 export function enquiryRouteLabel(booking: BookingRecord): string {
   const meta = booking.metadataJson || {};
   const origin =
-    meta.origin_label ||
-    booking.serviceOptions?.pickup_location ||
-    booking.serviceOptions?.origin ||
-    booking.originCode;
+    toText(meta.origin_label) ||
+    toText(booking.serviceOptions?.pickup_location) ||
+    toText(booking.serviceOptions?.origin) ||
+    toText(booking.originCode);
   const dest =
-    meta.destination_label ||
-    booking.serviceOptions?.dropoff_location ||
-    booking.serviceOptions?.destination ||
-    booking.destCode;
+    toText(meta.destination_label) ||
+    toText(booking.serviceOptions?.dropoff_location) ||
+    toText(booking.serviceOptions?.destination) ||
+    toText(booking.destCode);
   if (origin && dest) return `${origin} → ${dest}`;
-  if (origin || dest) return String(origin || dest);
+  if (origin || dest) return origin || dest;
   return "—";
 }
 
 export function enquiryServiceDate(booking: BookingRecord): string | null {
   const meta = booking.metadataJson || {};
-  return (
-    meta.service_date ||
-    booking.serviceOptions?.service_date ||
-    booking.departureTime ||
-    null
-  );
+  const candidate =
+    toText(meta.service_date) ||
+    toText(booking.serviceOptions?.service_date) ||
+    toText(booking.departureTime);
+  return candidate || null;
 }

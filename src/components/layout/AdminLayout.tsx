@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { buildApiUrl, isNgrokBackend } from "../../api/config";
 
 const THEME_KEY = "shafsky_admin_portal_theme";
 
 export const AdminLayout: React.FC = () => {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendLive, setBackendLive] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -67,7 +69,9 @@ export const AdminLayout: React.FC = () => {
           onToggleTheme={toggleTheme}
         />
         <main className="flex-1 p-5 sm:p-7 max-w-[1440px] w-full mx-auto">
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname + location.search}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

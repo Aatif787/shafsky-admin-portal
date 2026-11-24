@@ -63,16 +63,74 @@ const SERVICE_LABEL_MAP: Record<string, string> = {
 };
 
 /**
+ * Safely converts any unknown backend metadata value into a plain display string.
+ * Guarantees React will never receive a raw object as a child.
+ */
+export function safeText(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string") return val.trim();
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) {
+    return val.map((item) => safeText(item)).filter(Boolean).join(", ");
+  }
+  if (typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    for (const key of ["name", "label", "title", "value", "code", "text"]) {
+      if (typeof obj[key] === "string" && (obj[key] as string).trim()) {
+        return (obj[key] as string).trim();
+      }
+    }
+    return "";
+  }
+  return "";
+}
+
+/**
+ * Safely formats passenger counts from metadataJson (supports number, string,
+ * array of passenger records, or `{ adults, children, infants }` object).
+ */
+export function formatPassengerCount(booking: BookingRecord): string | null {
+  const meta = booking.metadataJson || {};
+  const raw = meta.passenger_count ?? meta.passengers ?? meta.pax ?? null;
+  if (raw === null || raw === undefined || raw === "") return null;
+
+  if (typeof raw === "number") {
+    return raw > 0 ? String(raw) : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? trimmed : null;
+  }
+  if (Array.isArray(raw)) {
+    return raw.length > 0 ? `${raw.length} passenger${raw.length === 1 ? "" : "s"}` : null;
+  }
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const adults = Number(obj.adults ?? obj.adult ?? 0);
+    const children = Number(obj.children ?? obj.child ?? 0);
+    const infants = Number(obj.infants ?? obj.infant ?? 0);
+    const parts: string[] = [];
+    if (adults > 0) parts.push(`${adults} Adult${adults === 1 ? "" : "s"}`);
+    if (children > 0) parts.push(`${children} Child${children === 1 ? "" : "ren"}`);
+    if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? "" : "s"}`);
+    if (parts.length > 0) return parts.join(", ");
+    const total = Number(obj.total ?? obj.count ?? 0);
+    return total > 0 ? String(total) : null;
+  }
+  return null;
+}
+
+/**
  * Turns internal service codes (e.g. `multi_service`) into clear human-readable labels.
  */
 export function formatServiceLabel(booking: BookingRecord): string {
   const raw =
-    booking.metadataJson?.package ||
-    booking.serviceCategory ||
-    booking.serviceType ||
+    safeText(booking.metadataJson?.package) ||
+    safeText(booking.serviceCategory) ||
+    safeText(booking.serviceType) ||
     "";
 
-  const trimmed = String(raw).trim();
+  const trimmed = raw.trim();
   if (!trimmed) return "Airport Concierge";
 
   const normalizedKey = trimmed.toLowerCase().replace(/[\s-]+/g, "_");

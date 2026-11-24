@@ -56,8 +56,31 @@ const SectionCard: React.FC<SectionCardProps> = ({ title, icon, children }) => (
 
 interface FieldProps {
   label: string;
-  value: React.ReactNode;
+  value: unknown;
   mono?: boolean;
+}
+
+function renderSafeFieldValue(value: unknown): React.ReactNode {
+  if (value === null || value === undefined || value === "") {
+    return <span className="text-slate-400">—</span>;
+  }
+  if (React.isValidElement(value)) {
+    return value;
+  }
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v))).join(", ");
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "—";
+    }
+  }
+  return String(value);
 }
 
 const Field: React.FC<FieldProps> = ({ label, value, mono }) => (
@@ -66,11 +89,11 @@ const Field: React.FC<FieldProps> = ({ label, value, mono }) => (
       {label}
     </span>
     <span
-      className={`text-xs font-medium text-slate-900 ${
+      className={`text-xs font-medium text-slate-900 break-words ${
         mono ? "font-mono tracking-wide" : ""
       }`}
     >
-      {value || <span className="text-slate-400">—</span>}
+      {renderSafeFieldValue(value)}
     </span>
   </div>
 );

@@ -23,10 +23,12 @@ import { isBookingTestRecord } from "../../api/bookings";
 import { formatCurrencyINR, formatOperationalDateTime } from "../../lib/dateUtils";
 import {
   buildWhatsAppUrl,
+  formatPassengerCount,
   formatPaymentBadge,
   formatRouteDisplay,
   formatServiceLabel,
   formatShortRef,
+  safeText,
 } from "../../lib/formatBooking";
 import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../../lib/bookingEnquiry";
 
@@ -82,6 +84,15 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
     : formatOperationalDateTime(booking.departureTime || booking.createdAt);
   const payBadge = formatPaymentBadge(booking);
   const whatsappUrl = buildWhatsAppUrl(booking);
+  const passengerSummary = formatPassengerCount(booking);
+  const cleanNotes =
+    typeof booking.notes === "string"
+      ? booking.notes.replace(/\[TEST_BOOKING\]/g, "").trim()
+      : "";
+  const safeFlightNum = safeText(booking.flightNum);
+  const safePhone = safeText(booking.passengerPhone);
+  const safeEmail = safeText(booking.passengerEmail);
+  const safeName = safeText(booking.passengerName) || "Unnamed Passenger";
 
   const handleCopyRef = async () => {
     try {
@@ -141,7 +152,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
             </div>
 
             <h2 className="mt-1.5 text-lg font-semibold tracking-tight truncate">
-              {booking.passengerName || "Unnamed Passenger"}
+              {safeName}
             </h2>
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -270,7 +281,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <span style={{ color: "var(--portal-muted)" }}>Flight Number</span>
                 <span className="font-mono font-semibold">
-                  {booking.flightNum || <span className="font-sans font-normal italic opacity-60">Not provided</span>}
+                  {safeFlightNum || <span className="font-sans font-normal italic opacity-60">Not provided</span>}
                 </span>
               </div>
               <div className="flex items-start justify-between gap-3">
@@ -280,11 +291,11 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                 </span>
                 <span className="font-medium tabular-nums text-right">{travelDate}</span>
               </div>
-              {(booking.metadataJson?.passengers || booking.metadataJson?.passenger_count) ? (
+              {passengerSummary ? (
                 <div className="flex items-start justify-between gap-3">
                   <span style={{ color: "var(--portal-muted)" }}>Passengers</span>
-                  <span className="font-semibold tabular-nums">
-                    {booking.metadataJson?.passengers || booking.metadataJson?.passenger_count}
+                  <span className="font-semibold tabular-nums text-right">
+                    {passengerSummary}
                   </span>
                 </div>
               ) : null}
@@ -340,15 +351,15 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
               style={{ borderColor: "var(--portal-border)" }}
             >
               <div className="space-y-1">
-                <div className="font-semibold">{booking.passengerName}</div>
-                {booking.passengerPhone && (
+                <div className="font-semibold">{safeName}</div>
+                {safePhone && (
                   <div className="tabular-nums" style={{ color: "var(--portal-muted)" }}>
-                    {booking.passengerPhone}
+                    {safePhone}
                   </div>
                 )}
-                {booking.passengerEmail && (
+                {safeEmail && (
                   <div className="truncate" style={{ color: "var(--portal-muted)" }}>
-                    {booking.passengerEmail}
+                    {safeEmail}
                   </div>
                 )}
               </div>
@@ -371,9 +382,9 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                   </span>
                 )}
 
-                {booking.passengerPhone ? (
+                {safePhone ? (
                   <a
-                    href={`tel:${booking.passengerPhone}`}
+                    href={`tel:${safePhone}`}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold hover:opacity-90 transition"
                     style={{
                       backgroundColor: "var(--portal-surface-2)",
@@ -390,9 +401,9 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                   </span>
                 )}
 
-                {booking.passengerEmail ? (
+                {safeEmail ? (
                   <a
-                    href={`mailto:${booking.passengerEmail}?subject=${encodeURIComponent(
+                    href={`mailto:${safeEmail}?subject=${encodeURIComponent(
                       `Shafsky Aviation Booking ${booking.bookingRef}`
                     )}`}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold hover:opacity-90 transition"
@@ -415,7 +426,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
           </div>
 
           {/* Notes (if any) */}
-          {booking.notes && booking.notes.replace(/\[TEST_BOOKING\]/g, "").trim() && (
+          {cleanNotes && (
             <div className="space-y-2">
               <h3
                 className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
@@ -428,7 +439,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                 className="rounded-2xl border p-3.5 text-xs whitespace-pre-wrap leading-relaxed"
                 style={{ borderColor: "var(--portal-border)" }}
               >
-                {booking.notes.replace(/\[TEST_BOOKING\]/g, "").trim()}
+                {cleanNotes}
               </div>
             </div>
           )}
