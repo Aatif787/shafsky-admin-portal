@@ -8,6 +8,7 @@ import {
   purgeBooking,
   isBookingTestRecord,
   setBookingsTestFlag,
+  updateBookingStatus,
 } from "../api/bookings";
 import type { DashboardData, BookingRecord } from "../types/dashboard";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
@@ -17,6 +18,8 @@ import { UpcomingBookings } from "../components/dashboard/UpcomingBookings";
 import { RecentActivity } from "../components/dashboard/RecentActivity";
 import { DashboardRecyclePanel } from "../components/dashboard/DashboardRecyclePanel";
 import { RecycleBookingModal, PurgeBookingModal } from "../components/bookings/BookingActionModals";
+import { BookingQuickDrawer } from "../components/bookings/BookingQuickDrawer";
+import { ActionToast, type ToastPayload } from "../components/ui/ActionToast";
 import { useAuth } from "../auth/useAuth";
 
 export const Dashboard: React.FC = () => {
@@ -34,23 +37,36 @@ export const Dashboard: React.FC = () => {
   const [binTotal, setBinTotal] = useState(0);
   const [binLoading, setBinLoading] = useState(false);
   const [binBusyRef, setBinBusyRef] = useState<string | null>(null);
-  const [binNotice, setBinNotice] = useState<string | null>(null);
-  const [binError, setBinError] = useState<string | null>(null);
   const [recycleTarget, setRecycleTarget] = useState<BookingRecord | null>(null);
   const [purgeTargets, setPurgeTargets] = useState<BookingRecord[]>([]);
+  const [previewBooking, setPreviewBooking] = useState<BookingRecord | null>(null);
   const [recycleLoading, setRecycleLoading] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [toast, setToast] = useState<ToastPayload | null>(null);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      opts?: { tone?: "success" | "error"; undoLabel?: string; onUndo?: () => void | Promise<void> }
+    ) => {
+      setToast({
+        id: Date.now(),
+        message,
+        tone: opts?.tone || "success",
+        undoLabel: opts?.undoLabel,
+        onUndo: opts?.onUndo,
+      });
+    },
+    []
+  );
 
   const loadBin = useCallback(async () => {
     if (!canManageBin) return;
     setBinLoading(true);
     const res = await fetchRecycleBin({ page: 1, pageSize: 8 });
-    if (res.error) {
-      setBinError(res.error);
-    } else if (res.data) {
+    if (res.data) {
       setBinItems(res.data.items);
       setBinTotal(res.data.total);
-      setBinError(null);
     }
     setBinLoading(false);
   }, [canManageBin]);
@@ -106,41 +122,79 @@ export const Dashboard: React.FC = () => {
     };
   }, [data, scope]);
 
-  const handleRecycle = async () => {
-    if (!recycleTarget || recycleLoading) return;
-    setRecycleLoading(true);
-    setBinError(null);
-    const res = await recycleBooking(recycleTarget.bookingRef);
-    setRecycleLoading(false);
-    if (res.error) {
-      setBinError(res.error);
+  const handleQuickConfirm = async (booking: BookingRecord) => {
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    const res = await updateBookingStatus(booking.bookingRef, "CONFIRMED", booking.version);
+    setBulkBusy(false);
+    if (!res.success) {
+      showToast(res.error || "Could not confirm booking.", { tone: "error" });
       return;
     }
-    setBinNotice(`${recycleTarget.bookingRef} moved to Recycle Bin.`);
+    setPreviewBooking((prev) =>
+      prev && prev.bookingRef === booking.bookingRef ? { ...prev, status: "CONFIRMED" } : prev
+    );
+    showToast(`${booking.passengerName}'s booking confirmed.`);
+    await loadData(true);
+  };
+
+  const handleRecycle = async () => {
+    if (!recycleTarget || recycleLoading) return;
+    const targetRef = recycleTarget.bookingRef;
+    setRecycleLoading(true);
+    const res = await recycleBooking(targetRef);
+    setRecycleLoading(false);
+    if (res.error) {
+      showToast(res.error, { tone: "error" });
+      return;
+    }
     setRecycleTarget(null);
+    showToast(`${targetRef} moved to Recycle Bin.`, {
+      undoLabel: "Undo",
+      onUndo: async () => {
+        const undoRes = await restoreBooking(targetRef);
+        if (undoRes.error) {
+          showToast(undoRes.error, { tone: "error" });
+        } else {
+          showToast(`${targetRef} restored.`);
+          await Promise.all([loadData(true), loadBin()]);
+        }
+      },
+    });
     await Promise.all([loadData(true), loadBin()]);
   };
 
   const handleBulkRecycle = async (targets: BookingRecord[]) => {
     if (!targets.length || bulkBusy) return;
     setBulkBusy(true);
-    setBinNotice(null);
-    setBinError(null);
+    const succeeded: string[] = [];
     const failures: string[] = [];
     for (const b of targets) {
       const res = await recycleBooking(b.bookingRef);
       if (res.error) failures.push(`${b.bookingRef}: ${res.error}`);
+      else succeeded.push(b.bookingRef);
     }
     setBulkBusy(false);
     if (failures.length > 0) {
-      setBinError(
-        `Deleted ${targets.length - failures.length} of ${targets.length}. ${failures[0]}`
+      showToast(
+        `Moved ${succeeded.length} of ${targets.length}. ${failures[0]}`,
+        { tone: "error" }
       );
     } else {
-      setBinNotice(
-        targets.length === 1
-          ? `${targets[0].bookingRef} moved to Recycle Bin.`
-          : `${targets.length} bookings moved to Recycle Bin.`
+      showToast(
+        succeeded.length === 1
+          ? `${succeeded[0]} moved to Recycle Bin.`
+          : `${succeeded.length} bookings moved to Recycle Bin.`,
+        {
+          undoLabel: "Undo",
+          onUndo: async () => {
+            for (const ref of succeeded) {
+              await restoreBooking(ref);
+            }
+            showToast(`Restored ${succeeded.length} booking${succeeded.length > 1 ? "s" : ""}.`);
+            await Promise.all([loadData(true), loadBin()]);
+          },
+        }
       );
     }
     await Promise.all([loadData(true), loadBin()]);
@@ -149,41 +203,46 @@ export const Dashboard: React.FC = () => {
   const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
     if (!refs.length || bulkBusy) return;
     setBulkBusy(true);
-    setBinNotice(null);
-    setBinError(null);
     const res = await setBookingsTestFlag(refs, isTest);
     setBulkBusy(false);
     if (res.error) {
-      setBinError(res.error);
+      showToast(res.error, { tone: "error" });
       return;
     }
-    setBinNotice(
+    setPreviewBooking((prev) =>
+      prev && refs.includes(prev.bookingRef) ? { ...prev, isTest, is_test: isTest } : prev
+    );
+    showToast(
       isTest
         ? `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} to Test Bookings.`
-        : `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} back to Live Bookings.`
+        : `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} back to Live Bookings.`,
+      {
+        undoLabel: "Undo",
+        onUndo: async () => {
+          await setBookingsTestFlag(refs, !isTest);
+          showToast("Reverted booking tag.");
+          await loadData(true);
+        },
+      }
     );
     await loadData(true);
   };
 
   const handleRestore = async (booking: BookingRecord) => {
     setBinBusyRef(booking.bookingRef);
-    setBinNotice(null);
-    setBinError(null);
     const res = await restoreBooking(booking.bookingRef);
     setBinBusyRef(null);
     if (res.error) {
-      setBinError(res.error);
+      showToast(res.error, { tone: "error" });
       return;
     }
-    setBinNotice(`${booking.bookingRef} restored to live bookings.`);
+    showToast(`${booking.bookingRef} restored to live bookings.`);
     await Promise.all([loadData(true), loadBin()]);
   };
 
   const handlePurge = async () => {
     if (purgeTargets.length === 0) return;
     setBulkBusy(true);
-    setBinNotice(null);
-    setBinError(null);
     const refs = purgeTargets.map((b) => b.bookingRef);
     const failures: string[] = [];
     for (const booking of purgeTargets) {
@@ -195,13 +254,14 @@ export const Dashboard: React.FC = () => {
     setBulkBusy(false);
     setPurgeTargets([]);
     if (failures.length > 0) {
-      setBinError(
+      showToast(
         failures.length === refs.length
           ? failures[0]
-          : `Deleted ${refs.length - failures.length} of ${refs.length}. ${failures[0]}`
+          : `Deleted ${refs.length - failures.length} of ${refs.length}. ${failures[0]}`,
+        { tone: "error" }
       );
     } else {
-      setBinNotice(
+      showToast(
         refs.length === 1
           ? `${refs[0]} was permanently deleted.`
           : `${refs.length} bookings were permanently deleted.`
@@ -254,33 +314,14 @@ export const Dashboard: React.FC = () => {
         binCount={canManageBin ? binTotal : null}
       />
 
-      {canManageBin && binNotice && (
-        <div className="border border-emerald-200 bg-emerald-50 rounded-xl px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center justify-between">
-          <span>{binNotice}</span>
-          <button onClick={() => setBinNotice(null)} className="text-emerald-600 hover:text-emerald-900">
-            ✕
-          </button>
-        </div>
-      )}
-
-      {canManageBin && binError && (
-        <div className="border border-rose-200 bg-rose-50 rounded-xl px-4 py-3 text-xs font-semibold text-rose-800 flex items-center justify-between">
-          <span>{binError}</span>
-          <button onClick={() => setBinError(null)} className="text-rose-600 hover:text-rose-900">
-            ✕
-          </button>
-        </div>
-      )}
-
       <AttentionPanel
         items={visibleAttention}
         isLoading={isLoading}
         canRecycle={canManageBin}
         busy={bulkBusy}
-        onRecycle={(booking) => {
-          setBinError(null);
-          setRecycleTarget(booking);
-        }}
+        onSelectBooking={setPreviewBooking}
+        onQuickConfirm={handleQuickConfirm}
+        onRecycle={(booking) => setRecycleTarget(booking)}
         onBulkRecycle={handleBulkRecycle}
         onToggleTestFlag={handleToggleTestFlag}
       />
@@ -290,10 +331,9 @@ export const Dashboard: React.FC = () => {
         isLoading={isLoading}
         canRecycle={canManageBin}
         busy={bulkBusy}
-        onRecycle={(booking) => {
-          setBinError(null);
-          setRecycleTarget(booking);
-        }}
+        onSelectBooking={setPreviewBooking}
+        onQuickConfirm={handleQuickConfirm}
+        onRecycle={(booking) => setRecycleTarget(booking)}
         onBulkRecycle={handleBulkRecycle}
         onToggleTestFlag={handleToggleTestFlag}
       />
@@ -314,6 +354,16 @@ export const Dashboard: React.FC = () => {
 
       <RecentActivity logs={data?.auditLogs || []} isLoading={isLoading} />
 
+      <BookingQuickDrawer
+        booking={previewBooking}
+        onClose={() => setPreviewBooking(null)}
+        canRecycle={canManageBin}
+        busy={bulkBusy}
+        onQuickConfirm={handleQuickConfirm}
+        onToggleTestFlag={(b) => handleToggleTestFlag([b.bookingRef], !isBookingTestRecord(b))}
+        onRecycle={(b) => setRecycleTarget(b)}
+      />
+
       {recycleTarget && (
         <RecycleBookingModal
           isOpen={Boolean(recycleTarget)}
@@ -333,6 +383,8 @@ export const Dashboard: React.FC = () => {
           isLoading={bulkBusy}
         />
       )}
+
+      <ActionToast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };

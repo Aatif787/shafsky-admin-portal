@@ -8,17 +8,27 @@ import {
   Square,
   CheckCircle2,
   ArrowUpDown,
+  MessageCircle,
+  Check,
 } from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "../bookings/BookingStatusBadge";
 import { formatCurrencyINR, formatOperationalDateTime } from "../../lib/dateUtils";
 import { isBookingTestRecord } from "../../api/bookings";
+import {
+  buildWhatsAppUrl,
+  formatRouteDisplay,
+  formatServiceLabel,
+  formatShortRef,
+} from "../../lib/formatBooking";
 
 interface UpcomingBookingsProps {
   bookings: BookingRecord[];
   isLoading: boolean;
   canRecycle?: boolean;
   busy?: boolean;
+  onSelectBooking?: (booking: BookingRecord) => void;
+  onQuickConfirm?: (booking: BookingRecord) => void;
   onRecycle?: (booking: BookingRecord) => void;
   onBulkRecycle?: (bookings: BookingRecord[]) => void;
   onToggleTestFlag?: (refs: string[], isTest: boolean) => void;
@@ -29,6 +39,8 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
   isLoading,
   canRecycle = false,
   busy = false,
+  onSelectBooking,
+  onQuickConfirm,
   onRecycle,
   onBulkRecycle,
   onToggleTestFlag,
@@ -46,7 +58,7 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
     const cCount = bookings.filter(isConf).length;
     const pCount = bookings.filter(isPend).length;
 
-    let list =
+    const list =
       statusTab === "CONFIRMED"
         ? bookings.filter(isConf)
         : statusTab === "PENDING"
@@ -93,7 +105,9 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Recent Bookings</h3>
-          <p className="text-[11px] text-slate-500">Filter or sort Confirmed vs. Pending bookings</p>
+          <p className="text-[11px] text-slate-500">
+            Filter or sort Confirmed vs. Pending bookings — click any row for quick preview
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -112,13 +126,15 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                   type="button"
                   onClick={() => setStatusTab(pill.id)}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
-                    active
-                      ? "bg-[#0b1b2b] text-white"
-                      : "text-slate-600 hover:text-slate-900"
+                    active ? "bg-[#0b1b2b] text-white" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <span>{pill.label}</span>
-                  <span className={`font-mono text-[10px] ${active ? "text-[#d4b26a]" : "text-slate-400"}`}>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? "text-[#d4b26a]" : "text-slate-400"
+                    }`}
+                  >
                     {pill.count}
                   </span>
                 </button>
@@ -237,12 +253,12 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                   )}
                 </button>
               </th>
-              <th className="px-4 py-3 font-semibold">Booking & Service</th>
+              <th className="px-4 py-3 font-semibold">Booking &amp; Service</th>
               <th className="px-4 py-3 font-semibold">Passenger</th>
-              <th className="px-4 py-3 font-semibold">Flight & Date</th>
+              <th className="px-4 py-3 font-semibold">Route &amp; Date</th>
               <th className="px-4 py-3 font-semibold">Amount</th>
               <th className="px-4 py-3 font-semibold">Status</th>
-              <th className="pl-4 pr-5 py-3 font-semibold text-right">Actions</th>
+              <th className="pl-4 pr-5 py-3 font-semibold text-right">Quick Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -256,24 +272,30 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
               ))
             ) : displayedBookings.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-xs text-slate-500 font-medium">
-                  No bookings match this filter.
+                <td colSpan={7} className="px-5 py-10 text-center space-y-1">
+                  <div className="text-sm font-semibold text-slate-800">No bookings in this filter</div>
+                  <div className="text-xs text-slate-500">
+                    Try switching to All or adjusting your Live/Test view above.
+                  </div>
                 </td>
               </tr>
             ) : (
               displayedBookings.map((booking) => {
                 const isTest = isBookingTestRecord(booking);
                 const checked = selectedRefs.has(booking.bookingRef);
-                const serviceLabel =
-                  booking.metadataJson?.package ||
-                  booking.serviceCategory ||
-                  booking.serviceType ||
-                  "—";
+                const serviceLabel = formatServiceLabel(booking);
+                const route = formatRouteDisplay(booking.originCode, booking.destCode);
+                const whatsappUrl = buildWhatsAppUrl(booking);
+                const canConfirm = ["PENDING", "DRAFT"].includes((booking.status || "").toUpperCase());
 
                 return (
                   <tr
                     key={booking.id}
-                    onClick={() => navigate(`/bookings/${booking.bookingRef}`)}
+                    onClick={() =>
+                      onSelectBooking
+                        ? onSelectBooking(booking)
+                        : navigate(`/bookings/${booking.bookingRef}`)
+                    }
                     className="hover:bg-slate-50/80 cursor-pointer transition-colors group"
                   >
                     <td
@@ -298,8 +320,11 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
 
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline">
-                          {booking.bookingRef}
+                        <span
+                          title={booking.bookingRef}
+                          className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline"
+                        >
+                          {formatShortRef(booking.bookingRef)}
                         </span>
                         {isTest && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30">
@@ -307,7 +332,7 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[200px]">
+                      <div className="text-[11px] text-slate-600 font-medium mt-0.5 truncate max-w-[200px]">
                         {serviceLabel}
                       </div>
                     </td>
@@ -316,23 +341,27 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                       <div className="font-semibold text-slate-900 truncate max-w-[180px]">
                         {booking.passengerName}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                        {booking.passengerPhone || booking.passengerEmail}
+                      <div className="text-[11px] text-slate-500 truncate max-w-[180px] tabular-nums">
+                        {booking.passengerPhone || booking.passengerEmail || "No contact"}
                       </div>
                     </td>
 
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800">
-                        <span>
-                          {booking.originCode || "—"} → {booking.destCode || "—"}
+                      <div className="flex items-center gap-1.5 text-xs text-slate-800">
+                        <span
+                          className={`truncate max-w-[190px] ${
+                            route.isEmpty ? "text-slate-400 italic" : "font-medium"
+                          }`}
+                        >
+                          {route.text}
                         </span>
                         {booking.flightNum && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px] shrink-0">
                             {booking.flightNum}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                         {formatOperationalDateTime(booking.departureTime || booking.createdAt)}
                       </div>
                     </td>
@@ -350,6 +379,31 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center justify-end gap-1">
+                        {canConfirm && onQuickConfirm && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Confirm Booking"
+                            aria-label={`Confirm ${booking.bookingRef}`}
+                            onClick={() => onQuickConfirm(booking)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 text-[11px] font-semibold text-emerald-800 transition-colors disabled:opacity-50"
+                          >
+                            <Check className="h-3 w-3" />
+                            <span>Confirm</span>
+                          </button>
+                        )}
+                        {whatsappUrl && (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Message passenger on WhatsApp"
+                            aria-label={`WhatsApp ${booking.passengerName}`}
+                            className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        )}
                         {onToggleTestFlag && (
                           <button
                             type="button"

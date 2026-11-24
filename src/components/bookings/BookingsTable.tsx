@@ -7,12 +7,21 @@ import {
   FlaskConical,
   CheckSquare,
   Square,
+  MessageCircle,
+  Check,
 } from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "./BookingStatusBadge";
 import { formatOperationalDateTime, formatCurrencyINR } from "../../lib/dateUtils";
 import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../../lib/bookingEnquiry";
 import { isBookingTestRecord } from "../../api/bookings";
+import {
+  buildWhatsAppUrl,
+  formatPaymentBadge,
+  formatRouteDisplay,
+  formatServiceLabel,
+  formatShortRef,
+} from "../../lib/formatBooking";
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
@@ -23,6 +32,8 @@ interface BookingsTableProps {
   onPageChange: (page: number) => void;
   isLoading: boolean;
   canRecycle?: boolean;
+  onSelectBooking?: (booking: BookingRecord) => void;
+  onQuickConfirm?: (booking: BookingRecord) => void;
   onRecycle?: (booking: BookingRecord) => void;
   selectedRefs?: Set<string>;
   onToggleSelect?: (bookingRef: string) => void;
@@ -30,6 +41,13 @@ interface BookingsTableProps {
   onToggleTestFlag?: (booking: BookingRecord) => void;
   isTagging?: boolean;
 }
+
+const PAY_PILL_CLASSES: Record<string, string> = {
+  emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  amber: "bg-amber-50 text-amber-700 border-amber-200",
+  rose: "bg-rose-50 text-rose-700 border-rose-200",
+  slate: "bg-slate-100 text-slate-600 border-slate-200",
+};
 
 export const BookingsTable: React.FC<BookingsTableProps> = ({
   bookings,
@@ -40,6 +58,8 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   onPageChange,
   isLoading,
   canRecycle = false,
+  onSelectBooking,
+  onQuickConfirm,
   onRecycle,
   selectedRefs,
   onToggleSelect,
@@ -77,12 +97,12 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                   </button>
                 </th>
               )}
-              <th className="px-4 py-3.5 font-semibold">Booking & Service</th>
+              <th className="px-4 py-3.5 font-semibold">Booking &amp; Service</th>
               <th className="px-4 py-3.5 font-semibold">Passenger</th>
-              <th className="px-4 py-3.5 font-semibold">Flight & Travel Date</th>
-              <th className="px-4 py-3.5 font-semibold">Amount & Payment</th>
+              <th className="px-4 py-3.5 font-semibold">Route &amp; Travel Date</th>
+              <th className="px-4 py-3.5 font-semibold">Amount &amp; Payment</th>
               <th className="px-4 py-3.5 font-semibold">Status</th>
-              <th className="px-4 py-3.5 font-semibold text-right">Actions</th>
+              <th className="px-4 py-3.5 font-semibold text-right">Quick Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -96,8 +116,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               ))
             ) : !isLoading && bookings.length === 0 ? (
               <tr>
-                <td colSpan={selectedRefs ? 7 : 6} className="px-4 py-12 text-center text-slate-500">
-                  No bookings found in this view.
+                <td colSpan={selectedRefs ? 7 : 6} className="px-4 py-12 text-center space-y-1">
+                  <div className="text-sm font-semibold text-slate-800">No bookings found</div>
+                  <div className="text-xs text-slate-500">
+                    Try clearing your filters or switching between Live and Test bookings.
+                  </div>
                 </td>
               </tr>
             ) : (
@@ -109,19 +132,22 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                   ? enquiryServiceDate(booking) ||
                     formatOperationalDateTime(booking.departureTime || booking.createdAt)
                   : formatOperationalDateTime(booking.departureTime || booking.createdAt);
-                const routeLabel = quote
-                  ? enquiryRouteLabel(booking)
-                  : `${booking.originCode || "—"} → ${booking.destCode || "—"}`;
-                const serviceLabel =
-                  booking.metadataJson?.package ||
-                  booking.serviceCategory ||
-                  booking.serviceType ||
-                  "Airport Assistance";
+                const route = quote
+                  ? { text: enquiryRouteLabel(booking), isEmpty: false }
+                  : formatRouteDisplay(booking.originCode, booking.destCode);
+                const serviceLabel = formatServiceLabel(booking);
+                const pay = formatPaymentBadge(booking);
+                const whatsappUrl = buildWhatsAppUrl(booking);
+                const canConfirm = ["PENDING", "DRAFT"].includes((booking.status || "").toUpperCase());
 
                 return (
                   <tr
                     key={booking.id}
-                    onClick={() => navigate(`/bookings/${booking.bookingRef}`)}
+                    onClick={() =>
+                      onSelectBooking
+                        ? onSelectBooking(booking)
+                        : navigate(`/bookings/${booking.bookingRef}`)
+                    }
                     className="hover:bg-slate-50/80 cursor-pointer transition-colors group"
                   >
                     {selectedRefs && (
@@ -149,8 +175,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     {/* Booking Ref & Service */}
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline">
-                          {booking.bookingRef}
+                        <span
+                          title={booking.bookingRef}
+                          className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline"
+                        >
+                          {formatShortRef(booking.bookingRef)}
                         </span>
                         {isTest && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30">
@@ -158,7 +187,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[200px]">
+                      <div className="text-[11px] text-slate-600 font-medium mt-0.5 truncate max-w-[200px]">
                         {serviceLabel}
                       </div>
                     </td>
@@ -166,22 +195,28 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     {/* Passenger */}
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{booking.passengerName}</div>
-                      <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
-                        {booking.passengerPhone || booking.passengerEmail}
+                      <div className="text-[11px] text-slate-500 truncate max-w-[200px] tabular-nums">
+                        {booking.passengerPhone || booking.passengerEmail || "No contact"}
                       </div>
                     </td>
 
                     {/* Flight & Route & Travel Date */}
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800 font-medium">
-                        <span>{routeLabel}</span>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-800">
+                        <span
+                          className={`truncate max-w-[200px] ${
+                            route.isEmpty ? "text-slate-400 italic" : "font-medium"
+                          }`}
+                        >
+                          {route.text}
+                        </span>
                         {booking.flightNum && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px] shrink-0">
                             {booking.flightNum}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{travelDate}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{travelDate}</div>
                     </td>
 
                     {/* Amount & Payment */}
@@ -194,15 +229,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                         )}
                       </div>
                       <span
-                        className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
-                          quote
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-slate-100 text-slate-600"
+                        className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                          PAY_PILL_CLASSES[pay.tone]
                         }`}
                       >
-                        {quote
-                          ? "Enquiry"
-                          : (booking.metadataJson?.payment_status || "—").toString()}
+                        {pay.label}
                       </span>
                     </td>
 
@@ -217,6 +248,31 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center justify-end gap-1">
+                        {canConfirm && onQuickConfirm && (
+                          <button
+                            type="button"
+                            disabled={isTagging}
+                            title="Confirm Booking"
+                            aria-label={`Confirm ${booking.bookingRef}`}
+                            onClick={() => onQuickConfirm(booking)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 text-[11px] font-semibold text-emerald-800 transition-colors disabled:opacity-50"
+                          >
+                            <Check className="h-3 w-3" />
+                            <span>Confirm</span>
+                          </button>
+                        )}
+                        {whatsappUrl && (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Message passenger on WhatsApp"
+                            aria-label={`WhatsApp ${booking.passengerName}`}
+                            className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        )}
                         {onToggleTestFlag && (
                           <button
                             type="button"
@@ -240,7 +296,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                         {canRecycle && (
                           <button
                             type="button"
-                            title="Move to bin"
+                            title="Move to Recycle Bin"
                             aria-label={`Move ${booking.bookingRef} to bin`}
                             onClick={() => onRecycle?.(booking)}
                             className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
@@ -259,7 +315,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       </div>
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50/60 text-xs text-slate-600 font-medium">
-        <div>
+        <div className="tabular-nums">
           {totalItems > 0
             ? `Showing ${startRecord}–${endRecord} of ${totalItems.toLocaleString()}`
             : "No records"}
@@ -287,7 +343,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                   type="button"
                   onClick={() => onPageChange(pageNum)}
                   disabled={isLoading}
-                  className={`min-w-[30px] h-7 rounded-lg text-xs font-semibold transition-all ${
+                  className={`min-w-[30px] h-7 rounded-lg text-xs font-semibold tabular-nums transition-all ${
                     pageNum === currentPage
                       ? "bg-[#0b1b2b] text-white shadow-xs"
                       : "text-slate-600 hover:bg-white hover:text-slate-900 border border-transparent hover:border-slate-200"

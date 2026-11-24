@@ -46,6 +46,8 @@ body {
 .admin-shell[data-theme="dark"] main .bg-white,
 .admin-shell[data-theme="dark"] main .bg-slate-50,
 .admin-shell[data-theme="dark"] main .bg-slate-50\/90,
+.admin-shell[data-theme="dark"] main .bg-slate-50\/80,
+.admin-shell[data-theme="dark"] main .bg-slate-50\/70,
 .admin-shell[data-theme="dark"] main .bg-slate-50\/60 {
   background-color: #121a24 !important;
   color: #f1f5f9 !important;

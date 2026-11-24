@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Menu, LogOut, Search, Sun, Moon } from "lucide-react";
 import { useAuth } from "../../auth/useAuth";
@@ -9,17 +9,47 @@ interface HeaderProps {
   onToggleTheme: () => void;
 }
 
-const SECTION_TITLES: Record<string, string> = {
-  "/": "Executive Overview",
-  "/bookings/bin": "Recycle Bin",
-  "/bookings": "Bookings",
-  "/charter": "Charter Desk",
-  "/operations": "Live Operations",
-  "/pricing": "Services & Pricing",
-  "/contact-settings": "Website Contacts",
-  "/whatsapp-notifications": "WhatsApp Routing",
-  "/payments": "Payments",
-  "/team": "Team & Roles",
+const SECTION_META: Record<string, { title: string; subtitle: string }> = {
+  "/": {
+    title: "Executive Overview",
+    subtitle: "Today's flights, pending actions, and live activity",
+  },
+  "/bookings/bin": {
+    title: "Recycle Bin",
+    subtitle: "Restore deleted bookings or remove them permanently",
+  },
+  "/bookings": {
+    title: "Bookings",
+    subtitle: "Manage customer reservations, confirmations, and test records",
+  },
+  "/charter": {
+    title: "Charter Desk",
+    subtitle: "Private jet inquiries, quotes, and fleet coordination",
+  },
+  "/operations": {
+    title: "Live Operations",
+    subtitle: "Assign duty officers and track real-time airport handovers",
+  },
+  "/pricing": {
+    title: "Services & Pricing",
+    subtitle: "Manage airport concierge catalog and rates",
+  },
+  "/contact-settings": {
+    title: "Website Contacts",
+    subtitle: "Update public phone numbers, WhatsApp, and support channels",
+  },
+  "/whatsapp-notifications": {
+    title: "WhatsApp Routing",
+    subtitle: "Configure department alerts and staff WhatsApp recipients",
+  },
+  "/payments": {
+    title: "Payments",
+    subtitle: "Review payment status and transaction reconciliation",
+  },
+  "/team": {
+    title: "Team & Roles",
+    subtitle: "Manage portal staff access and permissions",
+  },
 };
 
 export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleTheme }) => {
@@ -27,13 +57,27 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
   const location = useLocation();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const section =
-    Object.entries(SECTION_TITLES).find(([path]) =>
+  const meta =
+    Object.entries(SECTION_META).find(([path]) =>
       path === "/" ? location.pathname === "/" : location.pathname.startsWith(path)
-    )?.[1] || "Operations";
+    )?.[1] || { title: "Operations", subtitle: "Shafsky Aviation Admin Portal" };
 
   const isDark = theme === "dark";
+
+  // Global Ctrl+K / Cmd+K quick search shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <header
@@ -51,11 +95,21 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
         >
           <Menu className="h-5 w-5" />
         </button>
-        <h1 className="truncate text-base font-semibold tracking-tight">{section}</h1>
+        <div className="min-w-0">
+          <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight leading-tight">
+            {meta.title}
+          </h1>
+          <p
+            className="hidden xl:block truncate text-[11px] leading-tight mt-0.5"
+            style={{ color: "var(--portal-muted)" }}
+          >
+            {meta.subtitle}
+          </p>
+        </div>
       </div>
 
       <form
-        className="hidden md:flex items-center gap-2 rounded-xl border px-3 py-2 flex-1 max-w-md transition-colors"
+        className="hidden md:flex items-center gap-2 rounded-xl border px-3 py-1.5 flex-1 max-w-md transition-colors focus-within:ring-2 focus-within:ring-[#0c4a5b]/20"
         style={{
           backgroundColor: "var(--portal-surface-2)",
           borderColor: "var(--portal-border)",
@@ -66,13 +120,26 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
           navigate(q ? `/bookings?q=${encodeURIComponent(q)}` : "/bookings");
         }}
       >
-        <Search className="h-3.5 w-3.5 opacity-50" />
+        <Search className="h-3.5 w-3.5 opacity-50 shrink-0" />
         <input
+          ref={searchInputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search booking ref, passenger, or flight..."
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setQuery("");
+              searchInputRef.current?.blur();
+            }
+          }}
+          placeholder="Jump to booking, passenger, phone, or flight..."
           className="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
         />
+        <kbd
+          className="hidden lg:inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] opacity-60 shrink-0"
+          style={{ borderColor: "var(--portal-border)" }}
+        >
+          Ctrl K
+        </kbd>
       </form>
 
       <div className="flex items-center gap-2.5">

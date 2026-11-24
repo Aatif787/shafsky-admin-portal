@@ -3,18 +3,39 @@ import { useSearchParams } from "react-router-dom";
 import {
   fetchAdminBookings,
   recycleBooking,
+  restoreBooking,
   isBookingTestRecord,
   setBookingsTestFlag,
+  updateBookingStatus,
 } from "../api/bookings";
 import { BookingsFilters } from "../components/bookings/BookingsFilters";
 import { BookingsTable } from "../components/bookings/BookingsTable";
 import { RecycleBookingModal } from "../components/bookings/BookingActionModals";
+import { BookingQuickDrawer } from "../components/bookings/BookingQuickDrawer";
+import { ActionToast, type ToastPayload } from "../components/ui/ActionToast";
 import type { BookingRecord } from "../types/dashboard";
-import type { BookingListFilters } from "../types/booking";
+import type { BookingListFilters, BookingStatusType } from "../types/booking";
 import { AlertTriangle, ArrowUpDown, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 
 const PAGE_SIZE = 25;
+
+const VALID_STATUSES = new Set<string>([
+  "ALL",
+  "DRAFT",
+  "PENDING",
+  "CONFIRMED",
+  "ASSIGNED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "REJECTED",
+]);
+
+function parseStatusParam(raw: string | null): BookingStatusType | "ALL" {
+  const upper = (raw || "ALL").toUpperCase();
+  return VALID_STATUSES.has(upper) ? (upper as BookingStatusType | "ALL") : "ALL";
+}
 
 const EMPTY_FILTERS: BookingListFilters = {
   status: "ALL",
@@ -27,6 +48,7 @@ const EMPTY_FILTERS: BookingListFilters = {
 export const Bookings: React.FC = () => {
   const [searchParams] = useSearchParams();
   const initialQ = searchParams.get("q") || "";
+  const initialStatus = parseStatusParam(searchParams.get("status"));
   const { role } = useAuth();
   const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
 
@@ -45,16 +67,39 @@ export const Bookings: React.FC = () => {
   const [filters, setFilters] = useState<BookingListFilters>({
     ...EMPTY_FILTERS,
     search: initialQ,
+    status: initialStatus,
   });
   const [debouncedSearch, setDebouncedSearch] = useState(initialQ);
   const abortControllerRef = useRef<AbortController | null>(null);
   const [recycleTarget, setRecycleTarget] = useState<BookingRecord | null>(null);
+  const [previewBooking, setPreviewBooking] = useState<BookingRecord | null>(null);
   const [recycleLoading, setRecycleLoading] = useState(false);
-  const [recycleError, setRecycleError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastPayload | null>(null);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      opts?: { tone?: "success" | "error"; undoLabel?: string; onUndo?: () => void | Promise<void> }
+    ) => {
+      setToast({
+        id: Date.now(),
+        message,
+        tone: opts?.tone || "success",
+        undoLabel: opts?.undoLabel,
+        onUndo: opts?.onUndo,
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     const q = searchParams.get("q") || "";
-    setFilters((prev) => (prev.search === q ? prev : { ...prev, search: q }));
+    const statusParam = searchParams.get("status");
+    setFilters((prev) => {
+      const nextStatus = statusParam ? parseStatusParam(statusParam) : prev.status;
+      if (prev.search === q && prev.status === nextStatus) return prev;
+      return { ...prev, search: q, status: nextStatus };
+    });
   }, [searchParams]);
 
   useEffect(() => {
@@ -149,48 +194,108 @@ export const Bookings: React.FC = () => {
     };
   }, [bookings, datasetTab, sortOrder]);
 
+  const handleQuickConfirm = async (booking: BookingRecord) => {
+    if (isTagging) return;
+    setIsTagging(true);
+    const res = await updateBookingStatus(booking.bookingRef, "CONFIRMED", booking.version);
+    setIsTagging(false);
+    if (!res.success) {
+      showToast(res.error || "Could not confirm booking.", { tone: "error" });
+      return;
+    }
+    setPreviewBooking((prev) =>
+      prev && prev.bookingRef === booking.bookingRef ? { ...prev, status: "CONFIRMED" } : prev
+    );
+    showToast(`${booking.passengerName}'s booking confirmed.`);
+    await loadBookings(currentPage, filters, debouncedSearch);
+  };
+
   const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
     if (!refs.length || isTagging) return;
     setIsTagging(true);
-    setRecycleError(null);
     const res = await setBookingsTestFlag(refs, isTest);
     setIsTagging(false);
     if (res.error) {
-      setRecycleError(res.error);
+      showToast(res.error, { tone: "error" });
       return;
     }
+    setPreviewBooking((prev) =>
+      prev && refs.includes(prev.bookingRef) ? { ...prev, isTest, is_test: isTest } : prev
+    );
     setSelectedRefs(new Set());
+    showToast(
+      isTest
+        ? `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} to Test Bookings.`
+        : `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} back to Live Bookings.`,
+      {
+        undoLabel: "Undo",
+        onUndo: async () => {
+          await setBookingsTestFlag(refs, !isTest);
+          showToast("Reverted booking tag.");
+          await loadBookings(currentPage, filters, debouncedSearch);
+        },
+      }
+    );
     await loadBookings(currentPage, filters, debouncedSearch);
   };
 
   const handleBulkRecycle = async (refs: string[]) => {
     if (!refs.length || isTagging) return;
     setIsTagging(true);
-    setRecycleError(null);
+    const succeeded: string[] = [];
     const failures: string[] = [];
     for (const ref of refs) {
       const res = await recycleBooking(ref);
       if (res.error) failures.push(`${ref}: ${res.error}`);
+      else succeeded.push(ref);
     }
     setIsTagging(false);
-    if (failures.length > 0) {
-      setRecycleError(failures[0]);
-    }
     setSelectedRefs(new Set());
+    if (failures.length > 0) {
+      showToast(failures[0], { tone: "error" });
+    } else if (succeeded.length > 0) {
+      showToast(
+        succeeded.length === 1
+          ? `${succeeded[0]} moved to Recycle Bin.`
+          : `${succeeded.length} bookings moved to Recycle Bin.`,
+        {
+          undoLabel: "Undo",
+          onUndo: async () => {
+            for (const ref of succeeded) {
+              await restoreBooking(ref);
+            }
+            showToast(`Restored ${succeeded.length} booking${succeeded.length > 1 ? "s" : ""}.`);
+            await loadBookings(currentPage, filters, debouncedSearch);
+          },
+        }
+      );
+    }
     await loadBookings(currentPage, filters, debouncedSearch);
   };
 
   const handleRecycle = async () => {
     if (!recycleTarget || recycleLoading) return;
+    const targetRef = recycleTarget.bookingRef;
     setRecycleLoading(true);
-    setRecycleError(null);
-    const res = await recycleBooking(recycleTarget.bookingRef);
+    const res = await recycleBooking(targetRef);
     setRecycleLoading(false);
     if (res.error) {
-      setRecycleError(res.error);
+      showToast(res.error, { tone: "error" });
       return;
     }
     setRecycleTarget(null);
+    showToast(`${targetRef} moved to Recycle Bin.`, {
+      undoLabel: "Undo",
+      onUndo: async () => {
+        const undoRes = await restoreBooking(targetRef);
+        if (undoRes.error) {
+          showToast(undoRes.error, { tone: "error" });
+        } else {
+          showToast(`${targetRef} restored.`);
+          await loadBookings(currentPage, filters, debouncedSearch);
+        }
+      },
+    });
     await loadBookings(currentPage, filters, debouncedSearch);
   };
 
@@ -215,12 +320,14 @@ export const Bookings: React.FC = () => {
 
   return (
     <div className="space-y-5 pb-8">
-      {/* Live vs Test Segmented Switch */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Clean Single Header + Live vs Test Segmented Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">Bookings</h2>
-          <p className="text-xs mt-0.5" style={{ color: "var(--portal-muted)" }}>
-            Real customer reservations are separated cleanly from internal test bookings.
+          <h2 className="text-2xl font-semibold tracking-tight">Bookings</h2>
+          <p className="text-xs mt-1" style={{ color: "var(--portal-muted)" }}>
+            {isLoading
+              ? "Loading reservations…"
+              : `${total.toLocaleString()} total record${total === 1 ? "" : "s"} · Click any row to preview, message, or confirm`}
           </p>
         </div>
 
@@ -263,7 +370,7 @@ export const Bookings: React.FC = () => {
                 }}
               >
                 <span>{tab.label}</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-500/10">
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-slate-500/10">
                   {tab.count}
                 </span>
               </button>
@@ -278,8 +385,8 @@ export const Bookings: React.FC = () => {
           {(
             [
               { value: "ALL", label: "All Statuses" },
+              { value: "PENDING", label: "Needs Action (Pending)" },
               { value: "CONFIRMED", label: "Confirmed" },
-              { value: "PENDING", label: "Pending" },
               { value: "COMPLETED", label: "Completed" },
               { value: "CANCELLED", label: "Cancelled" },
             ] as const
@@ -334,7 +441,7 @@ export const Bookings: React.FC = () => {
             </span>
             <span>selected</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={isTagging}
@@ -392,12 +499,6 @@ export const Bookings: React.FC = () => {
         </div>
       )}
 
-      {recycleError && (
-        <div className="border border-rose-200 bg-rose-50 rounded-xl p-3 text-xs font-medium text-rose-800 shadow-xs">
-          {recycleError}
-        </div>
-      )}
-
       {!error && (
         <BookingsTable
           bookings={visibleBookings}
@@ -412,10 +513,9 @@ export const Bookings: React.FC = () => {
           }}
           isLoading={isLoading}
           canRecycle={canRecycle}
-          onRecycle={(booking) => {
-            setRecycleError(null);
-            setRecycleTarget(booking);
-          }}
+          onSelectBooking={setPreviewBooking}
+          onQuickConfirm={handleQuickConfirm}
+          onRecycle={(booking) => setRecycleTarget(booking)}
           selectedRefs={selectedRefs}
           onToggleSelect={toggleSelectRef}
           onToggleSelectAll={toggleSelectAll}
@@ -426,6 +526,16 @@ export const Bookings: React.FC = () => {
         />
       )}
 
+      <BookingQuickDrawer
+        booking={previewBooking}
+        onClose={() => setPreviewBooking(null)}
+        canRecycle={canRecycle}
+        busy={isTagging}
+        onQuickConfirm={handleQuickConfirm}
+        onToggleTestFlag={(b) => handleToggleTestFlag([b.bookingRef], !isBookingTestRecord(b))}
+        onRecycle={(b) => setRecycleTarget(b)}
+      />
+
       {recycleTarget && (
         <RecycleBookingModal
           isOpen={Boolean(recycleTarget)}
@@ -435,6 +545,8 @@ export const Bookings: React.FC = () => {
           isLoading={recycleLoading}
         />
       )}
+
+      <ActionToast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };
