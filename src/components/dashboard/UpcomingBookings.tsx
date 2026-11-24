@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Trash2,
@@ -7,6 +7,7 @@ import {
   CheckSquare,
   Square,
   CheckCircle2,
+  ArrowUpDown,
 } from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "../bookings/BookingStatusBadge";
@@ -34,21 +35,46 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
 }) => {
   const navigate = useNavigate();
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
+  const [statusTab, setStatusTab] = useState<"ALL" | "CONFIRMED" | "PENDING">("ALL");
+  const [sortOrder, setSortOrder] = useState<"newest" | "confirmed_first" | "pending_first">("newest");
+
+  const { displayedBookings, confirmedCount, pendingCount } = useMemo(() => {
+    const isConf = (b: BookingRecord) =>
+      ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes((b.status || "").toUpperCase());
+    const isPend = (b: BookingRecord) => (b.status || "").toUpperCase() === "PENDING";
+
+    const cCount = bookings.filter(isConf).length;
+    const pCount = bookings.filter(isPend).length;
+
+    let list =
+      statusTab === "CONFIRMED"
+        ? bookings.filter(isConf)
+        : statusTab === "PENDING"
+          ? bookings.filter(isPend)
+          : [...bookings];
+
+    if (sortOrder === "confirmed_first") {
+      list.sort((a, b) => Number(isConf(b)) - Number(isConf(a)));
+    } else if (sortOrder === "pending_first") {
+      list.sort((a, b) => Number(isPend(b)) - Number(isPend(a)));
+    }
+    return { displayedBookings: list, confirmedCount: cCount, pendingCount: pCount };
+  }, [bookings, statusTab, sortOrder]);
 
   useEffect(() => {
     setSelectedRefs((prev) => {
-      const valid = new Set(bookings.map((b) => b.bookingRef));
+      const valid = new Set(displayedBookings.map((b) => b.bookingRef));
       const next = new Set(Array.from(prev).filter((r) => valid.has(r)));
       return next.size === prev.size ? prev : next;
     });
-  }, [bookings]);
+  }, [displayedBookings]);
 
   const allSelected =
-    bookings.length > 0 && bookings.every((b) => selectedRefs.has(b.bookingRef));
+    displayedBookings.length > 0 && displayedBookings.every((b) => selectedRefs.has(b.bookingRef));
 
   const toggleAll = () => {
     if (allSelected) setSelectedRefs(new Set());
-    else setSelectedRefs(new Set(bookings.map((b) => b.bookingRef)));
+    else setSelectedRefs(new Set(displayedBookings.map((b) => b.bookingRef)));
   };
 
   const toggleOne = (ref: string) => {
@@ -60,23 +86,69 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
     });
   };
 
-  const selectedItems = bookings.filter((b) => selectedRefs.has(b.bookingRef));
+  const selectedItems = displayedBookings.filter((b) => selectedRefs.has(b.bookingRef));
 
   return (
     <section className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Recent Bookings</h3>
-          <p className="text-[11px] text-slate-500">Latest reservations across all services</p>
+          <p className="text-[11px] text-slate-500">Filter or sort Confirmed vs. Pending bookings</p>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate("/bookings")}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0c4a5b] hover:underline"
-        >
-          <span>View all</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 bg-white text-[11px]">
+            {(
+              [
+                { id: "ALL", label: "All", count: bookings.length },
+                { id: "CONFIRMED", label: "Confirmed", count: confirmedCount },
+                { id: "PENDING", label: "Pending", count: pendingCount },
+              ] as const
+            ).map((pill) => {
+              const active = statusTab === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusTab(pill.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    active
+                      ? "bg-[#0b1b2b] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span className={`font-mono text-[10px] ${active ? "text-[#d4b26a]" : "text-slate-400"}`}>
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600">
+            <ArrowUpDown className="h-3 w-3 text-slate-400" />
+            <select
+              aria-label="Sort recent bookings"
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as any)}
+              className="bg-transparent font-medium text-slate-700 outline-none cursor-pointer"
+            >
+              <option value="newest">Newest First</option>
+              <option value="confirmed_first">Confirmed First</option>
+              <option value="pending_first">Pending First</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate("/bookings")}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0c4a5b] hover:underline pl-1"
+          >
+            <span>View all</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {selectedItems.length > 0 && (
@@ -182,14 +254,14 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
                   </td>
                 </tr>
               ))
-            ) : bookings.length === 0 ? (
+            ) : displayedBookings.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-5 py-10 text-center text-xs text-slate-500 font-medium">
-                  No recent bookings found.
+                  No bookings match this filter.
                 </td>
               </tr>
             ) : (
-              bookings.map((booking) => {
+              displayedBookings.map((booking) => {
                 const isTest = isBookingTestRecord(booking);
                 const checked = selectedRefs.has(booking.bookingRef);
                 const serviceLabel =

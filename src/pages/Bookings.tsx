@@ -11,7 +11,7 @@ import { BookingsTable } from "../components/bookings/BookingsTable";
 import { RecycleBookingModal } from "../components/bookings/BookingActionModals";
 import type { BookingRecord } from "../types/dashboard";
 import type { BookingListFilters } from "../types/booking";
-import { AlertTriangle, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 
 const PAGE_SIZE = 25;
@@ -38,6 +38,7 @@ export const Bookings: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [datasetTab, setDatasetTab] = useState<"live" | "test" | "all">("live");
+  const [sortOrder, setSortOrder] = useState<"newest" | "confirmed_first" | "pending_first">("newest");
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
   const [isTagging, setIsTagging] = useState(false);
 
@@ -131,12 +132,22 @@ export const Bookings: React.FC = () => {
   const { visibleBookings, liveCount, testCount } = useMemo(() => {
     const live = bookings.filter((b) => !isBookingTestRecord(b));
     const test = bookings.filter((b) => isBookingTestRecord(b));
+    const base = datasetTab === "live" ? [...live] : datasetTab === "test" ? [...test] : [...bookings];
+    const isConf = (b: BookingRecord) =>
+      ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes((b.status || "").toUpperCase());
+    const isPend = (b: BookingRecord) => (b.status || "").toUpperCase() === "PENDING";
+
+    if (sortOrder === "confirmed_first") {
+      base.sort((a, b) => Number(isConf(b)) - Number(isConf(a)));
+    } else if (sortOrder === "pending_first") {
+      base.sort((a, b) => Number(isPend(b)) - Number(isPend(a)));
+    }
     return {
-      visibleBookings: datasetTab === "live" ? live : datasetTab === "test" ? test : bookings,
+      visibleBookings: base,
       liveCount: live.length,
       testCount: test.length,
     };
-  }, [bookings, datasetTab]);
+  }, [bookings, datasetTab, sortOrder]);
 
   const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
     if (!refs.length || isTagging) return;
@@ -258,6 +269,51 @@ export const Bookings: React.FC = () => {
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* Quick Status Pills + Sort Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { value: "ALL", label: "All Statuses" },
+              { value: "CONFIRMED", label: "Confirmed" },
+              { value: "PENDING", label: "Pending" },
+              { value: "COMPLETED", label: "Completed" },
+              { value: "CANCELLED", label: "Cancelled" },
+            ] as const
+          ).map((pill) => {
+            const active = filters.status === pill.value;
+            return (
+              <button
+                key={pill.value}
+                type="button"
+                onClick={() => setFilters((prev) => ({ ...prev, status: pill.value }))}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                  active
+                    ? "bg-[#0b1b2b] text-white border-[#0b1b2b]"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900"
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm">
+          <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+          <select
+            aria-label="Sort bookings"
+            value={sortOrder}
+            onChange={(e) => setSortOrder(e.target.value as any)}
+            className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="newest">Sort: Newest First</option>
+            <option value="confirmed_first">Sort: Confirmed First</option>
+            <option value="pending_first">Sort: Pending First</option>
+          </select>
         </div>
       </div>
 
