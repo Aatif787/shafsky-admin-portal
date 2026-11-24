@@ -1,18 +1,45 @@
 import React, { createContext, useState, useEffect, useCallback } from "react";
 import type { AuthContextType, AuthState, AuthUser } from "../types/auth";
 import { loginApi, logoutApi, restoreSessionApi } from "../api/auth";
-import { registerSessionExpiredCallback } from "../api/client";
-import { clearAccessToken } from "./tokenStore";
+import {
+  executeSingleFlightRefresh,
+  registerSessionExpiredCallback,
+} from "../api/client";
+import {
+  ACCESS_TOKEN_STORAGE_KEY,
+  clearAccessToken,
+  getAccessToken,
+  getCachedUser,
+  isAccessTokenExpiringSoon,
+} from "./tokenStore";
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const PROACTIVE_CHECK_INTERVAL_MS = 2 * 60 * 1000; // Check every 2 minutes
+const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60; // Refresh when <5 minutes remain
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<AuthState>({
-    user: null,
-    role: null,
-    isAuthenticated: false,
-    isLoading: true,
-    error: null,
+  // Hydrate immediately from cached session when a valid token exists so page
+  // refresh never flashes the login screen while verifying in the background.
+  const [state, setState] = useState<AuthState>(() => {
+    const token = getAccessToken();
+    const cachedUser = getCachedUser();
+    if (token && cachedUser && !isAccessTokenExpiringSoon(token, 0)) {
+      return {
+        user: cachedUser,
+        role: cachedUser.role,
+        isAuthenticated: true,
+        isLoading: false,
+        error: null,
+      };
+    }
+    return {
+      user: null,
+      role: null,
+      isAuthenticated: false,
+      isLoading: true,
+      error: null,
+    };
   });
 
   const handleSessionExpired = useCallback(() => {
@@ -31,7 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     registerSessionExpiredCallback(handleSessionExpired);
   }, [handleSessionExpired]);
 
-  // Attempt initial session restore on mount
+  // Attempt initial session restore / background verification on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -59,13 +86,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch {
         if (isMounted) {
-          setState({
-            user: null,
-            role: null,
-            isAuthenticated: false,
-            isLoading: false,
-            error: null,
-          });
+          const fallbackUser = getAccessToken() ? getCachedUser() : null;
+          setState(
+            fallbackUser
+              ? {
+                  user: fallbackUser,
+                  role: fallbackUser.role,
+                  isAuthenticated: true,
+                  isLoading: false,
+                  error: null,
+                }
+              : {
+                  user: null,
+                  role: null,
+                  isAuthenticated: false,
+                  isLoading: false,
+                  error: null,
+                }
+          );
         }
       }
     }
@@ -75,6 +113,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
+  }, []);
+
+  // Proactive keep-alive refresh while authenticated + wakeup refresh after long idle
+  useEffect(() => {
+    if (!state.isAuthenticated) return;
+
+    const ensureFreshToken = () => {
+      if (isAccessTokenExpiringSoon(getAccessToken(), REFRESH_BEFORE_EXPIRY_SECONDS)) {
+        void executeSingleFlightRefresh();
+      }
+    };
+
+    const intervalId = window.setInterval(ensureFreshToken, PROACTIVE_CHECK_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        ensureFreshToken();
+      }
+    };
+
+    const handleWindowWake = () => {
+      ensureFreshToken();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleWindowWake);
+    window.addEventListener("online", handleWindowWake);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleWindowWake);
+      window.removeEventListener("online", handleWindowWake);
+    };
+  }, [state.isAuthenticated]);
+
+  // Synchronize logout across browser tabs
+  useEffect(() => {
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === ACCESS_TOKEN_STORAGE_KEY && !event.newValue) {
+        setState({
+          user: null,
+          role: null,
+          isAuthenticated: false,
+          isLoading: false,
+          error: null,
+        });
+      }
+    };
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
   }, []);
 
   const login = async (

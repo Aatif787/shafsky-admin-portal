@@ -1,57 +1,125 @@
 /**
- * Centralized API Client with Single-Flight Token Refresh Mutex.
+ * Centralized API Client with Cross-Tab Single-Flight Token Refresh Mutex.
  *
  * Implements:
- * 1. Automatic Bearer Access Token injection from in-memory tokenStore.
- * 2. Automatic credentials: "include" for HttpOnly refresh cookie management.
- * 3. Single-Flight Mutex: Concurrent 401 responses share a single refresh request.
- * 4. Automatic retry on token expiration (max 1 retry per request).
- * 5. Clean session termination when refresh fails.
+ * 1. Automatic Bearer Access Token injection from persistent tokenStore.
+ * 2. Automatic credentials: "include" for first-party HttpOnly refresh cookies.
+ * 3. Cross-Tab & In-Tab Single-Flight Mutex (Web Locks API + promise dedup):
+ *    Concurrent 401 responses or multi-tab refreshes share a single rotation
+ *    so Refresh Token Rotation never triggers false replay-attack revocations.
+ * 4. Resilient retry on transient network/5xx errors without logging the user out.
+ * 5. Clean session termination ONLY on definitive 401/403 refresh rejection.
  */
 
 import { buildApiUrl, isNgrokBackend } from "./config";
-import { getAccessToken, setAccessToken, clearAccessToken } from "../auth/tokenStore";
+import {
+  getAccessToken,
+  setAccessToken,
+  clearAccessToken,
+  isAccessTokenExpiringSoon,
+} from "../auth/tokenStore";
 import type { ApiResponse, AuthResponseData } from "../types/auth";
 
 type RefreshPromise = Promise<string | null>;
 let activeRefreshPromise: RefreshPromise | null = null;
 let onSessionExpiredCallback: (() => void) | null = null;
 
+const REFRESH_LOCK_NAME = "shafsky_admin_token_refresh_lock";
+
 export function registerSessionExpiredCallback(callback: () => void) {
   onSessionExpiredCallback = callback;
 }
 
+async function withCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.locks &&
+    typeof navigator.locks.request === "function"
+  ) {
+    return navigator.locks.request(REFRESH_LOCK_NAME, async () => fn());
+  }
+  return fn();
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Executes a single-flight token refresh call against POST /api/auth/refresh.
- * Multiple simultaneous 401 callers await the same active promise.
+ * Multiple simultaneous 401 callers (and multiple browser tabs) coordinate so
+ * only one refresh rotation executes at a time.
  */
-export async function executeSingleFlightRefresh(): Promise<string | null> {
+export async function executeSingleFlightRefresh(
+  options: { force?: boolean; silent?: boolean } = {}
+): Promise<string | null> {
   if (activeRefreshPromise) {
     return activeRefreshPromise;
   }
 
-  activeRefreshPromise = (async () => {
+  const tokenBeforeLock = getAccessToken();
+
+  activeRefreshPromise = withCrossTabLock(async () => {
     try {
+      // If another tab just refreshed the access token while we waited for the lock,
+      // reuse it instead of rotating again.
+      const latestToken = getAccessToken();
+      if (
+        !options.force &&
+        latestToken &&
+        latestToken !== tokenBeforeLock &&
+        !isAccessTokenExpiringSoon(latestToken, 60)
+      ) {
+        return latestToken;
+      }
+
       const refreshUrl = buildApiUrl("/api/auth/refresh");
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      // Only for ngrok free-tier interstitial — sending this on Render/prod
-      // causes CORS preflight 400 when the header is not allowlisted.
       if (isNgrokBackend()) {
         headers["ngrok-skip-browser-warning"] = "true";
       }
-      const res = await fetch(refreshUrl, {
-        method: "POST",
-        headers,
-        credentials: "include",
-      });
 
-      if (!res.ok) {
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await fetch(refreshUrl, {
+            method: "POST",
+            headers,
+            credentials: "include",
+          });
+          // Retry once on transient gateway/server wake-up errors (e.g. Render cold start)
+          if (res.status >= 500 && attempt === 0) {
+            await sleep(1200);
+            continue;
+          }
+          break;
+        } catch {
+          if (attempt === 0) {
+            await sleep(1200);
+            continue;
+          }
+          // Transient network/offline error: do NOT wipe session or force re-login.
+          return null;
+        }
+      }
+
+      if (!res) {
+        return null;
+      }
+
+      // Only definitive auth rejections (401/403) terminate the session.
+      if (res.status === 401 || res.status === 403) {
         clearAccessToken();
-        if (onSessionExpiredCallback) {
+        if (!options.silent && onSessionExpiredCallback) {
           onSessionExpiredCallback();
         }
+        return null;
+      }
+
+      if (!res.ok) {
+        // Non-auth error (e.g. 502/503/429): keep current session intact.
         return null;
       }
 
@@ -60,7 +128,7 @@ export async function executeSingleFlightRefresh(): Promise<string | null> {
 
       if (!json.success || !newAccessToken) {
         clearAccessToken();
-        if (onSessionExpiredCallback) {
+        if (!options.silent && onSessionExpiredCallback) {
           onSessionExpiredCallback();
         }
         return null;
@@ -69,15 +137,12 @@ export async function executeSingleFlightRefresh(): Promise<string | null> {
       setAccessToken(newAccessToken);
       return newAccessToken;
     } catch {
-      clearAccessToken();
-      if (onSessionExpiredCallback) {
-        onSessionExpiredCallback();
-      }
+      // Unexpected parse/network failure: do NOT force logout on transient glitches.
       return null;
     } finally {
       activeRefreshPromise = null;
     }
-  })();
+  });
 
   return activeRefreshPromise;
 }
@@ -123,7 +188,7 @@ export async function apiFetch<T = any>(
     const response = await fetch(url, fetchInit);
 
     if (response.status === 401 && !options.skipAuth && !options._isRetry) {
-      const newToken = await executeSingleFlightRefresh();
+      const newToken = await executeSingleFlightRefresh({ force: true });
 
       if (newToken) {
         return apiFetch<T>(path, {

@@ -1,6 +1,13 @@
 import { apiFetch, executeSingleFlightRefresh } from "./client";
 import { buildApiUrl, isNgrokBackend } from "./config";
-import { setAccessToken, clearAccessToken } from "../auth/tokenStore";
+import {
+  getAccessToken,
+  setAccessToken,
+  getCachedUser,
+  setCachedUser,
+  clearAccessToken,
+  isAccessTokenExpiringSoon,
+} from "../auth/tokenStore";
 import type { ApiResponse, AuthResponseData, AuthUser } from "../types/auth";
 
 export interface LoginResult {
@@ -9,9 +16,24 @@ export interface LoginResult {
   error?: string;
 }
 
+function normalizeUser(raw: any): AuthUser {
+  const user = raw?.user || raw || {};
+  return {
+    id: user.id || user.user_id || "",
+    email: user.email || "",
+    role: (user.role || "").toUpperCase(),
+    fullName:
+      user.fullName ||
+      user.full_name ||
+      (user.email ? user.email.split("@")[0].toUpperCase() : "OPERATOR"),
+    isVerified: user.isVerified ?? user.is_verified ?? true,
+  };
+}
+
 /**
  * Authenticates against POST /api/auth/login.
- * Saves the received access token in memory; refresh token is saved by backend cookie.
+ * Saves the access token & user snapshot in tokenStore; refresh token is stored
+ * in a first-party HttpOnly cookie managed by the backend.
  */
 export async function loginApi(email: string, password: string): Promise<LoginResult> {
   try {
@@ -45,14 +67,18 @@ export async function loginApi(email: string, password: string): Promise<LoginRe
 
     const json = (await res.json()) as ApiResponse<AuthResponseData>;
     const token = json.data?.accessToken;
-    const user = json.data?.user;
+    const rawUser = json.data?.user;
 
-    if (!json.success || !token || !user) {
-      return { success: false, error: json.error || "Authentication failed. Invalid response from server." };
+    if (!json.success || !token || !rawUser) {
+      return {
+        success: false,
+        error: json.error || "Authentication failed. Invalid response from server.",
+      };
     }
 
-    // Set in-memory token
+    const user = normalizeUser(rawUser);
     setAccessToken(token);
+    setCachedUser(user);
 
     return {
       success: true,
@@ -67,33 +93,51 @@ export async function loginApi(email: string, password: string): Promise<LoginRe
 }
 
 /**
- * Restores session via POST /api/auth/refresh and GET /api/auth/me
+ * Restores session on page load/refresh:
+ * 1. If a non-expired access token is already stored, validates it via GET /api/auth/me
+ *    (which automatically triggers single-flight refresh if rejected with 401).
+ * 2. Otherwise refreshes via POST /api/auth/refresh (first-party HttpOnly cookie)
+ *    and then fetches GET /api/auth/me.
+ * 3. On transient network/5xx errors (e.g. backend cold start), preserves cached
+ *    session instead of kicking the admin out to the login page.
  */
 export async function restoreSessionApi(): Promise<AuthUser | null> {
-  const token = await executeSingleFlightRefresh();
-  if (!token) {
-    return null;
+  const existingToken = getAccessToken();
+  const cachedUser = getCachedUser();
+
+  if (!existingToken || isAccessTokenExpiringSoon(existingToken, 30)) {
+    const refreshed = await executeSingleFlightRefresh({ silent: true });
+    if (!refreshed) {
+      // If we had a valid cached user and token wasn't cleared (transient network/5xx),
+      // keep the user signed in rather than forcing re-login on a momentary blip.
+      if (getAccessToken() && cachedUser) {
+        return cachedUser;
+      }
+      return null;
+    }
   }
 
-  // Fetch current user details
-  const { data, error } = await apiFetch<any>("/api/auth/me");
-  if (error || !data) {
+  // Validate token and load fresh user profile
+  const { data, error, status } = await apiFetch<any>("/api/auth/me");
+  if (data && !error) {
+    const user = normalizeUser(data);
+    setCachedUser(user);
+    return user;
+  }
+
+  // Transient network or 5xx error: keep cached user if still holding a token
+  if ((status === 0 || status >= 500) && getAccessToken() && cachedUser) {
+    return cachedUser;
+  }
+
+  if (status === 401 || status === 403) {
     clearAccessToken();
-    return null;
   }
-
-  const user = data.user || data;
-  return {
-    id: user.id || user.user_id || "",
-    email: user.email || "",
-    role: (user.role || "").toUpperCase(),
-    fullName: user.fullName || user.full_name || (user.email ? user.email.split("@")[0].toUpperCase() : "OPERATOR"),
-    isVerified: user.isVerified || user.is_verified || true,
-  };
+  return null;
 }
 
 /**
- * Logs out via POST /api/auth/logout and clears in-memory state.
+ * Logs out via POST /api/auth/logout and clears all stored tokens & cached user.
  */
 export async function logoutApi(): Promise<void> {
   try {
@@ -116,12 +160,7 @@ export async function getMeApi(): Promise<AuthUser | null> {
     return null;
   }
 
-  const user = data.user || data;
-  return {
-    id: user.id || user.user_id || "",
-    email: user.email || "",
-    role: (user.role || "").toUpperCase(),
-    fullName: user.fullName || user.full_name || (user.email ? user.email.split("@")[0].toUpperCase() : "OPERATOR"),
-    isVerified: user.isVerified || user.is_verified || true,
-  };
+  const user = normalizeUser(data);
+  setCachedUser(user);
+  return user;
 }

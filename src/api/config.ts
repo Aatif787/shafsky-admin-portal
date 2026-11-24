@@ -32,15 +32,21 @@ export function getApiBaseUrl(): string {
   ].filter((u): u is string => Boolean(u));
 
   if (import.meta.env.PROD) {
-    // Production builds must never call the developer machine.
-    // Prefer a remote URL even if VITE_API_BASE_URL was mistakenly set to localhost on Vercel.
+    // Use same-origin `/api/*` (proxied by vercel.json to Render) whenever
+    // targeting the default Render backend so HttpOnly refresh cookies are
+    // strictly first-party and never blocked by browsers on page refresh.
     const remote = candidates.find((u) => !isLocalDevUrl(u));
-    if (remote) return remote;
-    return PRODUCTION_API_FALLBACK;
+    if (!remote || remote.toLowerCase() === PRODUCTION_API_FALLBACK.toLowerCase()) {
+      return "";
+    }
+    return remote;
   }
 
-  if (candidates[0]) return candidates[0];
-  return "http://127.0.0.1:8003";
+  // In local dev, prefer same-origin Vite proxy unless a custom remote URL is set.
+  if (candidates[0] && !isLocalDevUrl(candidates[0])) {
+    return candidates[0];
+  }
+  return "";
 }
 
 export function isNgrokBackend(): boolean {
