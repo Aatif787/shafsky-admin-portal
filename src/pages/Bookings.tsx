@@ -11,7 +11,7 @@ import { BookingsTable } from "../components/bookings/BookingsTable";
 import { RecycleBookingModal } from "../components/bookings/BookingActionModals";
 import type { BookingRecord } from "../types/dashboard";
 import type { BookingListFilters } from "../types/booking";
-import { AlertTriangle, CheckCircle2, FlaskConical, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 
 const PAGE_SIZE = 25;
@@ -152,6 +152,23 @@ export const Bookings: React.FC = () => {
     await loadBookings(currentPage, filters, debouncedSearch);
   };
 
+  const handleBulkRecycle = async (refs: string[]) => {
+    if (!refs.length || isTagging) return;
+    setIsTagging(true);
+    setRecycleError(null);
+    const failures: string[] = [];
+    for (const ref of refs) {
+      const res = await recycleBooking(ref);
+      if (res.error) failures.push(`${ref}: ${res.error}`);
+    }
+    setIsTagging(false);
+    if (failures.length > 0) {
+      setRecycleError(failures[0]);
+    }
+    setSelectedRefs(new Set());
+    await loadBookings(currentPage, filters, debouncedSearch);
+  };
+
   const handleRecycle = async () => {
     if (!recycleTarget || recycleLoading) return;
     setRecycleLoading(true);
@@ -280,6 +297,17 @@ export const Bookings: React.FC = () => {
               <CheckCircle2 className="h-3.5 w-3.5" />
               Move to Live
             </button>
+            {canRecycle && (
+              <button
+                type="button"
+                disabled={isTagging}
+                onClick={() => handleBulkRecycle(Array.from(selectedRefs))}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-xs font-semibold transition disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete ({selectedRefs.size})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedRefs(new Set())}

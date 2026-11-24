@@ -1,12 +1,17 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { fetchDashboardData } from "../api/dashboard";
-import { fetchRecycleBin, recycleBooking, restoreBooking, purgeBooking } from "../api/bookings";
+import {
+  fetchRecycleBin,
+  recycleBooking,
+  restoreBooking,
+  purgeBooking,
+  isBookingTestRecord,
+  setBookingsTestFlag,
+} from "../api/bookings";
 import type { DashboardData, BookingRecord } from "../types/dashboard";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
 import { SummaryCards } from "../components/dashboard/SummaryCards";
-import { CharterSummaryCard } from "../components/dashboard/CharterSummaryCard";
-import { OperationsSummaryCard } from "../components/dashboard/OperationsSummaryCard";
 import { AttentionPanel } from "../components/dashboard/AttentionPanel";
 import { UpcomingBookings } from "../components/dashboard/UpcomingBookings";
 import { RecentActivity } from "../components/dashboard/RecentActivity";
@@ -20,6 +25,7 @@ export const Dashboard: React.FC = () => {
   const isSuperAdmin = role === "SUPER_ADMIN";
 
   const [data, setData] = useState<DashboardData | null>(null);
+  const [scope, setScope] = useState<"live" | "all">("live");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +39,7 @@ export const Dashboard: React.FC = () => {
   const [recycleTarget, setRecycleTarget] = useState<BookingRecord | null>(null);
   const [purgeTargets, setPurgeTargets] = useState<BookingRecord[]>([]);
   const [recycleLoading, setRecycleLoading] = useState(false);
-  const [bulkPurging, setBulkPurging] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadBin = useCallback(async () => {
     if (!canManageBin) return;
@@ -87,6 +93,19 @@ export const Dashboard: React.FC = () => {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [loadData, loadBin]);
 
+  const { visibleAttention, visibleRecent, testHiddenCount } = useMemo(() => {
+    const att = data?.attentionItems || [];
+    const rec = data?.recentBookings || [];
+    const uniqueTestRefs = new Set(
+      [...att, ...rec].filter((b) => isBookingTestRecord(b)).map((b) => b.bookingRef)
+    );
+    return {
+      visibleAttention: scope === "live" ? att.filter((b) => !isBookingTestRecord(b)) : att,
+      visibleRecent: scope === "live" ? rec.filter((b) => !isBookingTestRecord(b)) : rec,
+      testHiddenCount: uniqueTestRefs.size,
+    };
+  }, [data, scope]);
+
   const handleRecycle = async () => {
     if (!recycleTarget || recycleLoading) return;
     setRecycleLoading(true);
@@ -97,9 +116,53 @@ export const Dashboard: React.FC = () => {
       setBinError(res.error);
       return;
     }
-    setBinNotice(`${recycleTarget.bookingRef} moved to the recycle bin.`);
+    setBinNotice(`${recycleTarget.bookingRef} moved to Recycle Bin.`);
     setRecycleTarget(null);
     await Promise.all([loadData(true), loadBin()]);
+  };
+
+  const handleBulkRecycle = async (targets: BookingRecord[]) => {
+    if (!targets.length || bulkBusy) return;
+    setBulkBusy(true);
+    setBinNotice(null);
+    setBinError(null);
+    const failures: string[] = [];
+    for (const b of targets) {
+      const res = await recycleBooking(b.bookingRef);
+      if (res.error) failures.push(`${b.bookingRef}: ${res.error}`);
+    }
+    setBulkBusy(false);
+    if (failures.length > 0) {
+      setBinError(
+        `Deleted ${targets.length - failures.length} of ${targets.length}. ${failures[0]}`
+      );
+    } else {
+      setBinNotice(
+        targets.length === 1
+          ? `${targets[0].bookingRef} moved to Recycle Bin.`
+          : `${targets.length} bookings moved to Recycle Bin.`
+      );
+    }
+    await Promise.all([loadData(true), loadBin()]);
+  };
+
+  const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
+    if (!refs.length || bulkBusy) return;
+    setBulkBusy(true);
+    setBinNotice(null);
+    setBinError(null);
+    const res = await setBookingsTestFlag(refs, isTest);
+    setBulkBusy(false);
+    if (res.error) {
+      setBinError(res.error);
+      return;
+    }
+    setBinNotice(
+      isTest
+        ? `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} to Test Bookings.`
+        : `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} back to Live Bookings.`
+    );
+    await loadData(true);
   };
 
   const handleRestore = async (booking: BookingRecord) => {
@@ -118,11 +181,10 @@ export const Dashboard: React.FC = () => {
 
   const handlePurge = async () => {
     if (purgeTargets.length === 0) return;
-    setBulkPurging(true);
+    setBulkBusy(true);
     setBinNotice(null);
     setBinError(null);
     const refs = purgeTargets.map((b) => b.bookingRef);
-    setBinBusyRef(refs[0] || null);
     const failures: string[] = [];
     for (const booking of purgeTargets) {
       setBinBusyRef(booking.bookingRef);
@@ -130,7 +192,7 @@ export const Dashboard: React.FC = () => {
       if (res.error) failures.push(`${booking.bookingRef}: ${res.error}`);
     }
     setBinBusyRef(null);
-    setBulkPurging(false);
+    setBulkBusy(false);
     setPurgeTargets([]);
     if (failures.length > 0) {
       setBinError(
@@ -162,7 +224,7 @@ export const Dashboard: React.FC = () => {
               loadData(true);
               loadBin();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-all"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry Connection
@@ -173,10 +235,13 @@ export const Dashboard: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-6 pb-10">
       <DashboardHeader
         lastUpdated={data?.lastUpdated}
         isRefreshing={isRefreshing}
+        scope={scope}
+        onScopeChange={setScope}
+        testHiddenCount={testHiddenCount}
         onRefresh={() => {
           loadData(true);
           loadBin();
@@ -189,35 +254,48 @@ export const Dashboard: React.FC = () => {
         binCount={canManageBin ? binTotal : null}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <CharterSummaryCard metrics={data?.charterMetrics} isLoading={isLoading} />
-        <OperationsSummaryCard metrics={data?.operationsMetrics} isLoading={isLoading} />
-      </div>
-
       {canManageBin && binNotice && (
-        <div className="border border-lime-200 bg-lime-50 rounded-xl px-4 py-3 text-xs font-semibold text-lime-800 shadow-xs flex items-center justify-between">
+        <div className="border border-emerald-200 bg-emerald-50 rounded-xl px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center justify-between">
           <span>{binNotice}</span>
-          <button onClick={() => setBinNotice(null)} className="text-lime-600 hover:text-lime-900">✕</button>
+          <button onClick={() => setBinNotice(null)} className="text-emerald-600 hover:text-emerald-900">
+            ✕
+          </button>
         </div>
       )}
 
       {canManageBin && binError && (
-        <div className="border border-rose-200 bg-rose-50 rounded-xl px-4 py-3 text-xs font-semibold text-rose-800 shadow-xs flex items-center justify-between">
+        <div className="border border-rose-200 bg-rose-50 rounded-xl px-4 py-3 text-xs font-semibold text-rose-800 flex items-center justify-between">
           <span>{binError}</span>
-          <button onClick={() => setBinError(null)} className="text-rose-600 hover:text-rose-900">✕</button>
+          <button onClick={() => setBinError(null)} className="text-rose-600 hover:text-rose-900">
+            ✕
+          </button>
         </div>
       )}
 
-      <AttentionPanel items={data?.attentionItems || []} isLoading={isLoading} />
-
-      <UpcomingBookings
-        bookings={data?.recentBookings || []}
+      <AttentionPanel
+        items={visibleAttention}
         isLoading={isLoading}
         canRecycle={canManageBin}
+        busy={bulkBusy}
         onRecycle={(booking) => {
           setBinError(null);
           setRecycleTarget(booking);
         }}
+        onBulkRecycle={handleBulkRecycle}
+        onToggleTestFlag={handleToggleTestFlag}
+      />
+
+      <UpcomingBookings
+        bookings={visibleRecent}
+        isLoading={isLoading}
+        canRecycle={canManageBin}
+        busy={bulkBusy}
+        onRecycle={(booking) => {
+          setBinError(null);
+          setRecycleTarget(booking);
+        }}
+        onBulkRecycle={handleBulkRecycle}
+        onToggleTestFlag={handleToggleTestFlag}
       />
 
       {canManageBin && (
@@ -227,7 +305,7 @@ export const Dashboard: React.FC = () => {
           isLoading={binLoading}
           isSuperAdmin={isSuperAdmin}
           busyRef={binBusyRef}
-          bulkBusy={bulkPurging}
+          bulkBusy={bulkBusy}
           onRestore={handleRestore}
           onPurge={(booking) => setPurgeTargets([booking])}
           onPurgeSelected={(bookings) => setPurgeTargets(bookings)}
@@ -248,11 +326,11 @@ export const Dashboard: React.FC = () => {
       {purgeTargets.length > 0 && (
         <PurgeBookingModal
           isOpen={purgeTargets.length > 0}
-          onClose={() => !bulkPurging && setPurgeTargets([])}
+          onClose={() => !bulkBusy && setPurgeTargets([])}
           onConfirm={handlePurge}
           booking={purgeTargets[0]}
           bulkCount={purgeTargets.length}
-          isLoading={bulkPurging}
+          isLoading={bulkBusy}
         />
       )}
     </div>

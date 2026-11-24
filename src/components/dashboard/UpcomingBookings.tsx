@@ -1,123 +1,320 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Trash2, ArrowRight } from "lucide-react";
+import {
+  Trash2,
+  ArrowRight,
+  FlaskConical,
+  CheckSquare,
+  Square,
+  CheckCircle2,
+} from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "../bookings/BookingStatusBadge";
 import { formatCurrencyINR, formatOperationalDateTime } from "../../lib/dateUtils";
+import { isBookingTestRecord } from "../../api/bookings";
 
 interface UpcomingBookingsProps {
   bookings: BookingRecord[];
   isLoading: boolean;
   canRecycle?: boolean;
+  busy?: boolean;
   onRecycle?: (booking: BookingRecord) => void;
+  onBulkRecycle?: (bookings: BookingRecord[]) => void;
+  onToggleTestFlag?: (refs: string[], isTest: boolean) => void;
 }
 
 export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
   bookings,
   isLoading,
   canRecycle = false,
+  busy = false,
   onRecycle,
+  onBulkRecycle,
+  onToggleTestFlag,
 }) => {
   const navigate = useNavigate();
+  const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setSelectedRefs((prev) => {
+      const valid = new Set(bookings.map((b) => b.bookingRef));
+      const next = new Set(Array.from(prev).filter((r) => valid.has(r)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [bookings]);
+
+  const allSelected =
+    bookings.length > 0 && bookings.every((b) => selectedRefs.has(b.bookingRef));
+
+  const toggleAll = () => {
+    if (allSelected) setSelectedRefs(new Set());
+    else setSelectedRefs(new Set(bookings.map((b) => b.bookingRef)));
+  };
+
+  const toggleOne = (ref: string) => {
+    setSelectedRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ref)) next.delete(ref);
+      else next.add(ref);
+      return next;
+    });
+  };
+
+  const selectedItems = bookings.filter((b) => selectedRefs.has(b.bookingRef));
 
   return (
-    <section className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-xs">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50/50">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Recent Bookings</h3>
+    <section className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Recent Bookings</h3>
+          <p className="text-[11px] text-slate-500">Latest reservations across all services</p>
+        </div>
         <button
           type="button"
           onClick={() => navigate("/bookings")}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-lime-700 hover:text-lime-800 transition-colors"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0c4a5b] hover:underline"
         >
           <span>View all</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {selectedItems.length > 0 && (
+        <div className="px-5 py-2.5 bg-[#0b1b2b] text-white flex flex-wrap items-center justify-between gap-3 border-b border-white/10">
+          <div className="text-xs font-medium flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-[#c5a059]/20 text-[#d4b26a] font-mono font-semibold">
+              {selectedItems.length}
+            </span>
+            <span>selected</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleTestFlag && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    onToggleTestFlag(
+                      selectedItems.map((b) => b.bookingRef),
+                      true
+                    );
+                    setSelectedRefs(new Set());
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition disabled:opacity-50"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  Mark as Test
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    onToggleTestFlag(
+                      selectedItems.map((b) => b.bookingRef),
+                      false
+                    );
+                    setSelectedRefs(new Set());
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Move to Live
+                </button>
+              </>
+            )}
+            {canRecycle && onBulkRecycle && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  onBulkRecycle(selectedItems);
+                  setSelectedRefs(new Set());
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-xs font-semibold transition disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete ({selectedItems.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedRefs(new Set())}
+              className="px-2 py-1 text-xs text-white/70 hover:text-white"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[920px] text-left text-xs">
-          <thead className="sticky top-0 bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-2.5 font-semibold">Booking</th>
-              <th className="px-4 py-2.5 font-semibold">Passenger</th>
-              <th className="px-4 py-2.5 font-semibold">Flight</th>
-              <th className="px-4 py-2.5 font-semibold">Route</th>
-              <th className="px-4 py-2.5 font-semibold">Travel date</th>
-              <th className="px-4 py-2.5 font-semibold">Service</th>
-              <th className="px-4 py-2.5 font-semibold">Amount</th>
-              <th className="px-4 py-2.5 font-semibold">Payment</th>
-              <th className="px-4 py-2.5 font-semibold">Status</th>
-              <th className="px-4 py-2.5 font-semibold">Created</th>
-              {canRecycle ? <th className="px-4 py-2.5 font-semibold text-right"> </th> : null}
+              <th className="pl-5 pr-2 py-3 w-10">
+                <button
+                  type="button"
+                  onClick={toggleAll}
+                  aria-label="Select all recent bookings"
+                  className="opacity-70 hover:opacity-100"
+                >
+                  {allSelected ? (
+                    <CheckSquare className="h-4 w-4 text-[#0c4a5b]" />
+                  ) : (
+                    <Square className="h-4 w-4" />
+                  )}
+                </button>
+              </th>
+              <th className="px-4 py-3 font-semibold">Booking & Service</th>
+              <th className="px-4 py-3 font-semibold">Passenger</th>
+              <th className="px-4 py-3 font-semibold">Flight & Date</th>
+              <th className="px-4 py-3 font-semibold">Amount</th>
+              <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="pl-4 pr-5 py-3 font-semibold text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading ? (
               [1, 2, 3, 4, 5].map((i) => (
                 <tr key={i}>
-                  <td colSpan={canRecycle ? 11 : 10} className="px-4 py-3">
-                    <div className="h-6 bg-slate-100 animate-pulse rounded-md" />
+                  <td colSpan={7} className="px-5 py-3">
+                    <div className="h-7 bg-slate-100 animate-pulse rounded-lg" />
                   </td>
                 </tr>
               ))
             ) : bookings.length === 0 ? (
               <tr>
-                <td colSpan={canRecycle ? 11 : 10} className="px-4 py-8 text-center text-xs text-slate-500 font-medium">
+                <td colSpan={7} className="px-5 py-10 text-center text-xs text-slate-500 font-medium">
                   No recent bookings found.
                 </td>
               </tr>
             ) : (
-              bookings.map((booking) => (
-                <tr
-                  key={booking.id}
-                  onClick={() => navigate(`/bookings/${booking.bookingRef}`)}
-                  className="hover:bg-lime-50/20 cursor-pointer transition-colors group"
-                >
-                  <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-800 group-hover:text-lime-700 transition-colors">
-                    {booking.bookingRef}
-                  </td>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{booking.passengerName}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-700 font-medium">{booking.flightNum || "—"}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-700">
-                    {booking.originCode || "—"} → {booking.destCode || "—"}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {formatOperationalDateTime(booking.departureTime || booking.createdAt)}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-700 font-medium">
-                    {booking.metadataJson?.package || booking.serviceType || "—"}
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums font-semibold text-slate-900">
-                    {formatCurrencyINR(booking.totalAmount)}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    <span className="inline-block px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
-                      {(booking.metadataJson?.payment_status || "—").toString()}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <BookingStatusBadge status={booking.status} />
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-500 text-[11px]">
-                    {formatOperationalDateTime(booking.createdAt)}
-                  </td>
-                  {canRecycle ? (
-                    <td className="px-4 py-2.5 text-right">
+              bookings.map((booking) => {
+                const isTest = isBookingTestRecord(booking);
+                const checked = selectedRefs.has(booking.bookingRef);
+                const serviceLabel =
+                  booking.metadataJson?.package ||
+                  booking.serviceCategory ||
+                  booking.serviceType ||
+                  "—";
+
+                return (
+                  <tr
+                    key={booking.id}
+                    onClick={() => navigate(`/bookings/${booking.bookingRef}`)}
+                    className="hover:bg-slate-50/80 cursor-pointer transition-colors group"
+                  >
+                    <td
+                      className="pl-5 pr-2 py-3.5"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleOne(booking.bookingRef);
+                      }}
+                    >
                       <button
                         type="button"
-                        title="Move to bin"
-                        aria-label={`Move ${booking.bookingRef} to bin`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRecycle?.(booking);
-                        }}
-                        className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                        aria-label={`Select ${booking.bookingRef}`}
+                        className="opacity-75 hover:opacity-100"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {checked ? (
+                          <CheckSquare className="h-4 w-4 text-[#0c4a5b]" />
+                        ) : (
+                          <Square className="h-4 w-4 text-slate-400" />
+                        )}
                       </button>
                     </td>
-                  ) : null}
-                </tr>
-              ))
+
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[#0c4a5b] group-hover:underline">
+                          {booking.bookingRef}
+                        </span>
+                        {isTest && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30">
+                            TEST
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[200px]">
+                        {serviceLabel}
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-900 truncate max-w-[180px]">
+                        {booking.passengerName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                        {booking.passengerPhone || booking.passengerEmail}
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800">
+                        <span>
+                          {booking.originCode || "—"} → {booking.destCode || "—"}
+                        </span>
+                        {booking.flightNum && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
+                            {booking.flightNum}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {formatOperationalDateTime(booking.departureTime || booking.createdAt)}
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-3.5 tabular-nums font-semibold text-slate-900">
+                      {formatCurrencyINR(booking.totalAmount)}
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <BookingStatusBadge status={booking.status} />
+                    </td>
+
+                    <td
+                      className="pl-4 pr-5 py-3.5 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {onToggleTestFlag && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title={isTest ? "Move to Live" : "Mark as Test"}
+                            aria-label={
+                              isTest
+                                ? `Move ${booking.bookingRef} to Live`
+                                : `Mark ${booking.bookingRef} as Test`
+                            }
+                            onClick={() => onToggleTestFlag([booking.bookingRef], !isTest)}
+                            className={`inline-flex rounded-lg p-1.5 transition-colors ${
+                              isTest
+                                ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25"
+                                : "text-slate-400 hover:bg-amber-50 hover:text-amber-700"
+                            }`}
+                          >
+                            <FlaskConical className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canRecycle && onRecycle && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Delete (Move to Recycle Bin)"
+                            aria-label={`Delete ${booking.bookingRef}`}
+                            onClick={() => onRecycle(booking)}
+                            className="inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
