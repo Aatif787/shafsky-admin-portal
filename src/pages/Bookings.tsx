@@ -16,6 +16,7 @@ import { ActionToast, type ToastPayload } from "../components/ui/ActionToast";
 import type { BookingRecord } from "../types/dashboard";
 import type { BookingListFilters, BookingStatusType } from "../types/booking";
 import { AlertTriangle, ArrowUpDown, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
+import { isAirportMeetGreetBooking } from "../lib/formatBooking";
 import { useAuth } from "../auth/useAuth";
 
 const PAGE_SIZE = 25;
@@ -60,7 +61,10 @@ export const Bookings: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [datasetTab, setDatasetTab] = useState<"live" | "test" | "all">("live");
-  const [sortOrder, setSortOrder] = useState<"newest" | "confirmed_first" | "pending_first">("newest");
+  const [serviceGroupTab, setServiceGroupTab] = useState<"all" | "airport" | "other">("all");
+  const [sortOrder, setSortOrder] = useState<
+    "newest" | "airport_first" | "other_first" | "confirmed_first" | "pending_first"
+  >("newest");
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
   const [isTagging, setIsTagging] = useState(false);
 
@@ -174,15 +178,29 @@ export const Bookings: React.FC = () => {
     loadBookings,
   ]);
 
-  const { visibleBookings, liveCount, testCount } = useMemo(() => {
+  const { visibleBookings, liveCount, testCount, airportCount, otherCount } = useMemo(() => {
     const live = bookings.filter((b) => !isBookingTestRecord(b));
     const test = bookings.filter((b) => isBookingTestRecord(b));
-    const base = datasetTab === "live" ? [...live] : datasetTab === "test" ? [...test] : [...bookings];
+    const scoped = datasetTab === "live" ? [...live] : datasetTab === "test" ? [...test] : [...bookings];
+    const airportList = scoped.filter((b) => isAirportMeetGreetBooking(b));
+    const otherList = scoped.filter((b) => !isAirportMeetGreetBooking(b));
+
+    const base =
+      serviceGroupTab === "airport"
+        ? [...airportList]
+        : serviceGroupTab === "other"
+          ? [...otherList]
+          : [...scoped];
+
     const isConf = (b: BookingRecord) =>
       ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes((b.status || "").toUpperCase());
     const isPend = (b: BookingRecord) => (b.status || "").toUpperCase() === "PENDING";
 
-    if (sortOrder === "confirmed_first") {
+    if (sortOrder === "airport_first") {
+      base.sort((a, b) => Number(isAirportMeetGreetBooking(b)) - Number(isAirportMeetGreetBooking(a)));
+    } else if (sortOrder === "other_first") {
+      base.sort((a, b) => Number(isAirportMeetGreetBooking(a)) - Number(isAirportMeetGreetBooking(b)));
+    } else if (sortOrder === "confirmed_first") {
       base.sort((a, b) => Number(isConf(b)) - Number(isConf(a)));
     } else if (sortOrder === "pending_first") {
       base.sort((a, b) => Number(isPend(b)) - Number(isPend(a)));
@@ -191,8 +209,10 @@ export const Bookings: React.FC = () => {
       visibleBookings: base,
       liveCount: live.length,
       testCount: test.length,
+      airportCount: airportList.length,
+      otherCount: otherList.length,
     };
-  }, [bookings, datasetTab, sortOrder]);
+  }, [bookings, datasetTab, serviceGroupTab, sortOrder]);
 
   const handleQuickConfirm = async (booking: BookingRecord) => {
     if (isTagging) return;
@@ -409,18 +429,57 @@ export const Bookings: React.FC = () => {
           })}
         </div>
 
-        <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm">
-          <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-          <select
-            aria-label="Sort bookings"
-            value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value as any)}
-            className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer"
-          >
-            <option value="newest">Sort: Newest First</option>
-            <option value="confirmed_first">Sort: Confirmed First</option>
-            <option value="pending_first">Sort: Pending First</option>
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Meet & Greet / Airport Services vs Others quick switcher */}
+          <div className="inline-flex items-center p-0.5 rounded-xl border border-slate-200 bg-white text-xs shadow-xs">
+            {(
+              [
+                { id: "all", label: "All Services", count: airportCount + otherCount },
+                { id: "airport", label: "Meet & Greet / Airport", count: airportCount },
+                { id: "other", label: "Other Services", count: otherCount },
+              ] as const
+            ).map((grp) => {
+              const active = serviceGroupTab === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => {
+                    setServiceGroupTab(grp.id);
+                    setSelectedRefs(new Set());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition ${
+                    active ? "bg-[#0b1b2b] text-white" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>{grp.label}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? "text-[#d4b26a]" : "text-slate-400"
+                    }`}
+                  >
+                    {grp.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm">
+            <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+            <select
+              aria-label="Sort bookings"
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as any)}
+              className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer"
+            >
+              <option value="newest">Sort: Newest First</option>
+              <option value="airport_first">Sort: Meet &amp; Greet / Airport First</option>
+              <option value="other_first">Sort: Other Services First</option>
+              <option value="confirmed_first">Sort: Confirmed First</option>
+              <option value="pending_first">Sort: Pending First</option>
+            </select>
+          </div>
         </div>
       </div>
 

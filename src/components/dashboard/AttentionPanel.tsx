@@ -20,6 +20,7 @@ import {
   formatRouteDisplay,
   formatServiceLabel,
   formatShortRef,
+  isAirportMeetGreetBooking,
 } from "../../lib/formatBooking";
 
 interface AttentionPanelProps {
@@ -47,20 +48,31 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({
 }) => {
   const navigate = useNavigate();
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
+  const [serviceGroupTab, setServiceGroupTab] = useState<"all" | "airport" | "other">("all");
+
+  const airportCount = items.filter((b) => isAirportMeetGreetBooking(b)).length;
+  const otherCount = items.length - airportCount;
+  const visibleItems =
+    serviceGroupTab === "airport"
+      ? items.filter((b) => isAirportMeetGreetBooking(b))
+      : serviceGroupTab === "other"
+        ? items.filter((b) => !isAirportMeetGreetBooking(b))
+        : items;
 
   useEffect(() => {
     setSelectedRefs((prev) => {
-      const valid = new Set(items.map((i) => i.bookingRef));
+      const valid = new Set(visibleItems.map((i) => i.bookingRef));
       const next = new Set(Array.from(prev).filter((r) => valid.has(r)));
       return next.size === prev.size ? prev : next;
     });
-  }, [items]);
+  }, [items, serviceGroupTab]);
 
-  const allSelected = items.length > 0 && items.every((i) => selectedRefs.has(i.bookingRef));
+  const allSelected =
+    visibleItems.length > 0 && visibleItems.every((i) => selectedRefs.has(i.bookingRef));
 
   const toggleAll = () => {
     if (allSelected) setSelectedRefs(new Set());
-    else setSelectedRefs(new Set(items.map((i) => i.bookingRef)));
+    else setSelectedRefs(new Set(visibleItems.map((i) => i.bookingRef)));
   };
 
   const toggleOne = (ref: string) => {
@@ -72,7 +84,7 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({
     });
   };
 
-  const selectedItems = items.filter((i) => selectedRefs.has(i.bookingRef));
+  const selectedItems = visibleItems.filter((i) => selectedRefs.has(i.bookingRef));
 
   return (
     <section className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
@@ -88,9 +100,41 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({
             </p>
           </div>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/70 tabular-nums">
-          {items.length} {items.length === 1 ? "booking" : "bookings"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 bg-white text-[11px]">
+            {(
+              [
+                { id: "all", label: "All", count: items.length },
+                { id: "airport", label: "Meet & Greet / Airport", count: airportCount },
+                { id: "other", label: "Others", count: otherCount },
+              ] as const
+            ).map((grp) => {
+              const active = serviceGroupTab === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => setServiceGroupTab(grp.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    active ? "bg-[#0b1b2b] text-white" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>{grp.label}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? "text-[#d4b26a]" : "text-slate-400"
+                    }`}
+                  >
+                    {grp.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/70 tabular-nums">
+            {visibleItems.length} {visibleItems.length === 1 ? "booking" : "bookings"}
+          </span>
+        </div>
       </div>
 
       {/* Multi-Select Bulk Action Bar */}
@@ -168,11 +212,11 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({
             <div key={i} className="h-10 bg-slate-100 animate-pulse rounded-xl" />
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <div className="px-5 py-10 text-center space-y-1">
           <div className="text-sm font-semibold text-slate-800">All caught up</div>
           <div className="text-xs text-slate-500">
-            No pending live bookings require immediate action right now.
+            No pending live bookings require immediate action in this view.
           </div>
         </div>
       ) : (
@@ -202,7 +246,7 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.map((booking) => {
+              {visibleItems.map((booking) => {
                 const isTest = isBookingTestRecord(booking);
                 const checked = selectedRefs.has(booking.bookingRef);
                 const pay = formatPaymentBadge(booking);

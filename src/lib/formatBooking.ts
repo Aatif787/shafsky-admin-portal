@@ -203,3 +203,78 @@ export function formatRelativeSync(iso?: string | null): string {
   const diffHr = Math.floor(diffMin / 60);
   return `Synced ${diffHr}h ago`;
 }
+
+const AIRPORT_MEET_GREET_KEYWORDS = [
+  "airport assistance",
+  "airport_assistance",
+  "meet & greet",
+  "meet and greet",
+  "meet_and_greet",
+  "meet_greet",
+  "multi_service",
+  "multiple services",
+  "round trip",
+  "round_trip",
+  "lounge",
+  "porter",
+  "buggy",
+  "fast track",
+  "fast_track",
+  "vip assistance",
+  "airport concierge",
+  "arrival",
+  "departure",
+  "transit",
+];
+
+const OTHER_SERVICE_KEYWORDS = [
+  "charter",
+  "ground transport",
+  "chauffeur",
+  "toyota",
+  "mercedes",
+  "sedan",
+  "suv",
+  "cab",
+  "taxi",
+  "car",
+  "hotel",
+  "visa",
+  "passport",
+  "cargo",
+  "logistics",
+  "ticketing",
+  "pet",
+  "spa",
+  "wellness",
+  "medical",
+  "ambulance",
+  "repatriation",
+  "travel support",
+];
+
+/**
+ * Classifies a booking as Airport Services / Meet & Greet vs Other Services.
+ */
+export function isAirportMeetGreetBooking(booking: BookingRecord): boolean {
+  const haystack = [
+    booking.serviceCategory,
+    booking.serviceType,
+    booking.metadataJson?.package,
+    booking.metadataJson?.service_name,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  if (!haystack) return true;
+
+  if (AIRPORT_MEET_GREET_KEYWORDS.some((kw) => haystack.includes(kw))) {
+    return true;
+  }
+  if (OTHER_SERVICE_KEYWORDS.some((kw) => haystack.includes(kw))) {
+    return false;
+  }
+  return false;
+}
+

@@ -20,6 +20,7 @@ import {
   formatRouteDisplay,
   formatServiceLabel,
   formatShortRef,
+  isAirportMeetGreetBooking,
 } from "../../lib/formatBooking";
 
 interface UpcomingBookingsProps {
@@ -48,9 +49,12 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
   const navigate = useNavigate();
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
   const [statusTab, setStatusTab] = useState<"ALL" | "CONFIRMED" | "PENDING">("ALL");
-  const [sortOrder, setSortOrder] = useState<"newest" | "confirmed_first" | "pending_first">("newest");
+  const [serviceGroupTab, setServiceGroupTab] = useState<"all" | "airport" | "other">("all");
+  const [sortOrder, setSortOrder] = useState<
+    "newest" | "airport_first" | "other_first" | "confirmed_first" | "pending_first"
+  >("newest");
 
-  const { displayedBookings, confirmedCount, pendingCount } = useMemo(() => {
+  const { displayedBookings, confirmedCount, pendingCount, airportCount, otherCount } = useMemo(() => {
     const isConf = (b: BookingRecord) =>
       ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes((b.status || "").toUpperCase());
     const isPend = (b: BookingRecord) => (b.status || "").toUpperCase() === "PENDING";
@@ -58,20 +62,40 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
     const cCount = bookings.filter(isConf).length;
     const pCount = bookings.filter(isPend).length;
 
-    const list =
+    const statusFiltered =
       statusTab === "CONFIRMED"
         ? bookings.filter(isConf)
         : statusTab === "PENDING"
           ? bookings.filter(isPend)
           : [...bookings];
 
-    if (sortOrder === "confirmed_first") {
+    const aCount = statusFiltered.filter((b) => isAirportMeetGreetBooking(b)).length;
+    const oCount = statusFiltered.length - aCount;
+
+    const list =
+      serviceGroupTab === "airport"
+        ? statusFiltered.filter((b) => isAirportMeetGreetBooking(b))
+        : serviceGroupTab === "other"
+          ? statusFiltered.filter((b) => !isAirportMeetGreetBooking(b))
+          : [...statusFiltered];
+
+    if (sortOrder === "airport_first") {
+      list.sort((a, b) => Number(isAirportMeetGreetBooking(b)) - Number(isAirportMeetGreetBooking(a)));
+    } else if (sortOrder === "other_first") {
+      list.sort((a, b) => Number(isAirportMeetGreetBooking(a)) - Number(isAirportMeetGreetBooking(b)));
+    } else if (sortOrder === "confirmed_first") {
       list.sort((a, b) => Number(isConf(b)) - Number(isConf(a)));
     } else if (sortOrder === "pending_first") {
       list.sort((a, b) => Number(isPend(b)) - Number(isPend(a)));
     }
-    return { displayedBookings: list, confirmedCount: cCount, pendingCount: pCount };
-  }, [bookings, statusTab, sortOrder]);
+    return {
+      displayedBookings: list,
+      confirmedCount: cCount,
+      pendingCount: pCount,
+      airportCount: aCount,
+      otherCount: oCount,
+    };
+  }, [bookings, statusTab, serviceGroupTab, sortOrder]);
 
   useEffect(() => {
     setSelectedRefs((prev) => {
@@ -142,6 +166,37 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
             })}
           </div>
 
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 bg-white text-[11px]">
+            {(
+              [
+                { id: "all", label: "All Services", count: airportCount + otherCount },
+                { id: "airport", label: "Meet & Greet / Airport", count: airportCount },
+                { id: "other", label: "Others", count: otherCount },
+              ] as const
+            ).map((grp) => {
+              const active = serviceGroupTab === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => setServiceGroupTab(grp.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    active ? "bg-[#0b1b2b] text-white" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>{grp.label}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? "text-[#d4b26a]" : "text-slate-400"
+                    }`}
+                  >
+                    {grp.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600">
             <ArrowUpDown className="h-3 w-3 text-slate-400" />
             <select
@@ -151,6 +206,8 @@ export const UpcomingBookings: React.FC<UpcomingBookingsProps> = ({
               className="bg-transparent font-medium text-slate-700 outline-none cursor-pointer"
             >
               <option value="newest">Newest First</option>
+              <option value="airport_first">Meet &amp; Greet / Airport First</option>
+              <option value="other_first">Other Services First</option>
               <option value="confirmed_first">Confirmed First</option>
               <option value="pending_first">Pending First</option>
             </select>
