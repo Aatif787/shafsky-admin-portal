@@ -46,6 +46,10 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     title: "Payments",
     subtitle: "Review payment status and transaction reconciliation",
   },
+  "/account": {
+    title: "Account",
+    subtitle: "Your sign-in and password",
+  },
   "/team": {
     title: "Team & Roles",
     subtitle: "Manage portal staff access and permissions",

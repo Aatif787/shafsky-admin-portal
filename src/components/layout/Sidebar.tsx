@@ -7,6 +7,7 @@ import {
   BadgeCheck,
   Hotel,
   XCircle,
+  KeyRound,
   Copy,
   Plane,
   CreditCard,
@@ -67,9 +68,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
       ],
     },
     {
-      title: "Records",
+      title: superAdmin ? "Records and account" : "Records",
       items: [
         ...(canManageBin ? [{ name: "Recycle Bin", path: "/bookings/bin", icon: Trash2 }] : []),
+        ...(superAdmin ? [{ name: "Account", path: "/account", icon: KeyRound }] : []),
       ],
     },
   ].filter((g) => g.items.length > 0);

@@ -72,6 +72,12 @@ export const Login: React.FC = () => {
               </p>
             </div>
 
+            {!displayError && new URLSearchParams(location.search).get("password") === "changed" && (
+              <Alert variant="success" title="Password changed">
+                Sign in with the new password.
+              </Alert>
+            )}
+
             {displayError && (
               <Alert variant="error" title="Sign in failed">
                 {displayError}

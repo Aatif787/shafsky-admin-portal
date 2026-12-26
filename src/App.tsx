@@ -19,6 +19,7 @@ import { OperationsDetail } from "./pages/OperationsDetail";
 import { AirportServices } from "./pages/AirportServices";
 import { ContactSettings } from "./pages/ContactSettings";
 import { WhatsAppNotificationSettings } from "./pages/WhatsAppNotificationSettings";
+import { Account } from "./pages/Account";
 import { ComingSoon } from "./pages/ComingSoon";
 import { AccessDenied } from "./pages/AccessDenied";
 import { NotFound } from "./pages/NotFound";
@@ -142,6 +143,15 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute allowedRoles={staffRoles}>
                 <OperationsDetail />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/account"
+            element={
+              <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+                <Account />
               </ProtectedRoute>
             }
           />

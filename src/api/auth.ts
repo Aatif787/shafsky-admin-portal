@@ -164,3 +164,49 @@ export async function getMeApi(): Promise<AuthUser | null> {
   setCachedUser(user);
   return user;
 }
+
+export type PasswordResult = { ok: true } | { ok: false; error: string };
+
+async function postChangePassword(currentPassword: string, newPassword: string) {
+  if (isAccessTokenExpiringSoon(getAccessToken(), 30)) await executeSingleFlightRefresh();
+  return apiFetch("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    // The server answers 401 for a wrong password. That is not an expired session,
+    // so it must not start a token refresh and a second attempt.
+    _isRetry: true,
+  });
+}
+
+function passwordError(status: number, error: string | null): string {
+  if (status === 401) {
+    return error && /password/i.test(error)
+      ? "Old password is wrong."
+      : "Your session has expired. Sign in again.";
+  }
+  if (status === 429) return "Too many tries. Wait one minute and try again.";
+  if (status === 0) return "The server could not be reached. Check the internet and try again.";
+  return error || "Something went wrong. The password was not changed.";
+}
+
+/**
+ * Checks the old password without changing anything. The server first checks the old
+ * password (401 if wrong) and then refuses a new password equal to it (400), so sending
+ * the old one twice answers the question.
+ */
+export async function checkOldPassword(password: string): Promise<PasswordResult> {
+  const res = await postChangePassword(password, password);
+  if (res.status === 400) return { ok: true };
+  return { ok: false, error: passwordError(res.status, res.error) };
+}
+
+/** Changes the password. The server signs this account out everywhere. */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<PasswordResult> {
+  const res = await postChangePassword(currentPassword, newPassword);
+  if (res.error) return { ok: false, error: passwordError(res.status, res.error) };
+  clearAccessToken();
+  return { ok: true };
+}
