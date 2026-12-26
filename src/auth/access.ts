@@ -9,6 +9,8 @@ import { isAdminRole, isStaffOrAdminRole, isSuperAdminRole } from "./roles";
 export type Permission =
   | "bookings"
   | "bookings_edit"
+  | "bookings_create"
+  | "payment_links"
   | "money"
   | "bin"
   | "operations"
@@ -21,7 +23,9 @@ export type Permission =
 export const PERMISSIONS: { id: Exclude<Permission, "super">; label: string; help: string }[] = [
   { id: "bookings", label: "See bookings", help: "Names, phone numbers, flights and status" },
   { id: "bookings_edit", label: "Change bookings", help: "Confirm, cancel, approve flights, resend messages" },
+  { id: "bookings_create", label: "Make airport bookings", help: "For a customer, with a payment link. Prices come from the price list" },
   { id: "money", label: "See amounts and payments", help: "Without this every amount and invoice is hidden" },
+  { id: "payment_links", label: "Payment links for any amount", help: "Writes the amount by hand, with a reason" },
   { id: "bin", label: "Recycle bin", help: "Delete bookings to the bin and restore them" },
   { id: "operations", label: "Live operations", help: "Assign duty officers and update airport work" },
   { id: "charter", label: "Charter desk", help: "Private jet requests" },
@@ -48,7 +52,7 @@ export function can(user: AuthUser | null | undefined, permission: Permission): 
   if (access) {
     if (!access.pages.includes(permission)) return false;
     if (!access.services) return true;
-    if (permission === "operations") return access.services.includes("airport");
+    if (permission === "operations" || permission === "bookings_create") return access.services.includes("airport");
     if (permission === "charter") return access.services.includes("charter");
     return true;
   }
@@ -61,6 +65,7 @@ const HOMES: [Permission, string][] = [
   ["bookings", "/"],
   ["operations", "/operations"],
   ["charter", "/charter"],
+  ["payment_links", "/payment-links"],
   ["pricing", "/pricing"],
   ["contacts", "/contact-settings"],
 ];
@@ -72,6 +77,8 @@ export function homePath(user: AuthUser | null | undefined): string {
 
 const NEEDS: [RegExp, Permission][] = [
   [/^\/bookings\/bin/, "bin"],
+  [/^\/bookings\/new/, "bookings_create"],
+  [/^\/payment-links/, "payment_links"],
   [/^\/(bookings.*)?$/, "bookings"],
   [/^\/operations/, "operations"],
   [/^\/charter/, "charter"],

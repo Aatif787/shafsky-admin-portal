@@ -10,15 +10,15 @@ import { Actions, Problem, inputClass } from "./parts";
 
 /** What the person is here for. Each one only fills in the ticks, which can still be changed. */
 const JOBS: { label: string; help: string; access: StaffAccess | null }[] = [
-  { label: "Operations", help: "Handles bookings and airport work. No amounts", access: { pages: ["bookings", "bookings_edit", "operations"], services: null } },
+  { label: "Operations", help: "Makes and handles bookings and airport work", access: { pages: ["bookings", "bookings_edit", "bookings_create", "operations"], services: null } },
   { label: "Airport team", help: "Sees airport bookings and updates airport work. No amounts", access: { pages: ["bookings", "operations"], services: ["airport"] } },
-  { label: "Travel desk", help: "Hotel, tickets, transport and other requests", access: { pages: ["bookings", "bookings_edit", "money", "charter"], services: SERVICES.map((s) => s.id).filter((s) => s !== "airport") } },
-  { label: "Finance", help: "Sees bookings, amounts and payments. Cannot change bookings", access: { pages: ["bookings", "money"], services: null } },
+  { label: "Travel desk", help: "Hotel, tickets, transport and other requests", access: { pages: ["bookings", "bookings_edit", "money", "payment_links", "charter"], services: SERVICES.map((s) => s.id).filter((s) => s !== "airport") } },
+  { label: "Finance", help: "Sees amounts and payments, makes payment links. Cannot change bookings", access: { pages: ["bookings", "money", "payment_links"], services: null } },
   { label: "Website and prices", help: "Service prices and website phone numbers", access: { pages: ["pricing", "contacts"], services: null } },
   { label: "Manager", help: "Everything except staff, activity and WhatsApp routing", access: null },
 ];
 
-const BOOKING_PAGES = ["bookings_edit", "money", "bin"];
+const BOOKING_PAGES = ["bookings_edit", "bookings_create", "money", "bin"];
 const ALL_SERVICES = SERVICES.map((s) => s.id);
 
 const Tick: React.FC<{ label: string; help?: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }> = ({
@@ -84,6 +84,8 @@ export const StaffForm: React.FC<{
     ? ""
     : pages.includes("operations") && !services.includes("airport")
       ? "Live operations needs the Airport service."
+      : pages.includes("bookings_create") && !services.includes("airport")
+        ? "Making bookings needs the Airport service."
       : pages.includes("charter") && !services.includes("charter")
         ? "Charter desk needs the Charter service."
         : "";

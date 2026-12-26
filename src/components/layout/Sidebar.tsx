@@ -10,6 +10,8 @@ import {
   KeyRound,
   Copy,
   History,
+  Link2,
+  Plus,
   Users,
   Plane,
   CreditCard,
@@ -52,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
       title: "Desks",
       items: [
         ...(can("operations") ? [{ name: "Live Operations", path: "/operations", icon: Radio }] : []),
+        ...(can("payment_links") ? [{ name: "Payment Links", path: "/payment-links", icon: Link2 }] : []),
         ...(can("charter") ? [{ name: "Charter Desk", path: "/charter", icon: Plane }] : []),
       ],
     },
@@ -138,6 +141,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-5" aria-label="Admin navigation">
+          {can("bookings_create") && (
+            <Link
+              to="/bookings/new"
+              onClick={onClose}
+              className="flex h-10 items-center justify-center gap-2 rounded-lg bg-[#d4b26a] text-[13px] font-semibold text-[#0b1b2b] hover:bg-[#e0c283]"
+            >
+              <Plus className="h-4 w-4" />
+              New booking
+            </Link>
+          )}
           {can("bookings") && (
             <div className="space-y-1">
               <NavLink to="/" end onClick={onClose} className={({ isActive }) => linkClass(isActive)}>

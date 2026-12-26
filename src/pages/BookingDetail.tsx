@@ -27,6 +27,7 @@ import {
   SyncPaymentModal,
   RecycleBookingModal,
 } from "../components/bookings/BookingActionModals";
+import { PaymentLinkCard } from "../components/bookings/PaymentLinkCard";
 import { PaymentOperationsSection } from "../components/bookings/PaymentOperationsSection";
 import { NotificationsSection } from "../components/bookings/NotificationsSection";
 import {
@@ -412,6 +413,15 @@ export const BookingDetail: React.FC = () => {
             <FlightCheck
               booking={booking}
               onDone={async () => {
+                await loadDetail(true);
+                refreshBoard();
+              }}
+            />
+          )}
+          {can("bookings_create") && !quoteOnly && ["PENDING", "PENDING_VERIFICATION"].includes(booking.status) && (
+            <PaymentLinkCard
+              booking={booking}
+              onPaid={async () => {
                 await loadDetail(true);
                 refreshBoard();
               }}

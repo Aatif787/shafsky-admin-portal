@@ -14,6 +14,14 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     title: "Overview",
     subtitle: "What the team has to do today",
   },
+  "/bookings/new": {
+    title: "New booking",
+    subtitle: "Airport service for a customer, with a payment link",
+  },
+  "/payment-links": {
+    title: "Payment Links",
+    subtitle: "Ask a customer for an amount without a booking",
+  },
   "/bookings/bin": {
     title: "Recycle Bin",
     subtitle: "Restore deleted bookings or remove them permanently",

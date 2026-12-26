@@ -132,6 +132,15 @@ export const OverviewSection: React.FC<{ booking: BookingRecord }> = ({ booking 
           value={booking.metadataJson?.source || booking.metadataJson?.channel || "web"}
         />
         <Field label="ID" value={booking.id} mono />
+        {booking.metadataJson?.created_by_staff && (
+          <Field label="Made by" value={String(booking.metadataJson.created_by_staff)} />
+        )}
+        {Number(booking.metadataJson?.discount_amount) > 0 && (
+          <Field
+            label="Discount"
+            value={`${formatCurrencyINR(Number(booking.metadataJson?.discount_amount))}, ${booking.metadataJson?.discount_reason || ""}`}
+          />
+        )}
       </div>
     </SectionCard>
   );

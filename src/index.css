@@ -111,3 +111,8 @@ body {
 .admin-shell[data-theme="dark"] main .bg-white .text-rose-700 {
   color: #fda4af;
 }
+
+.admin-shell[data-theme="dark"] main .bg-\[\#0b1b2b\] {
+  background-color: #d4b26a;
+  color: #0b1b2b;
+}

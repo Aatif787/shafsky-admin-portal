@@ -32,6 +32,8 @@ export function ago(iso: string | null): string {
 const PAGES: [RegExp, string][] = [
   [/^\/$/, "Overview"],
   [/^\/bookings\/bin/, "Recycle Bin"],
+  [/^\/bookings\/new/, "New booking"],
+  [/^\/payment-links/, "Payment Links"],
   [/^\/charter/, "Charter Desk"],
   [/^\/operations/, "Live Operations"],
   [/^\/pricing/, "Services & Pricing"],
@@ -46,7 +48,7 @@ export function pageName(page: string | null): string {
   if (!page) return "";
   const view = page.match(/^\/bookings\?view=(\w+)/)?.[1];
   if (view) return `${BOARD_VIEWS.find((v) => v.id === view)?.label || "Bookings"} bookings`;
-  const ref = page.match(/^\/bookings\/(?!bin)([^/]+)/)?.[1];
+  const ref = page.match(/^\/bookings\/(?!bin|new$)([^/]+)/)?.[1];
   if (ref) return `Booking ${formatShortRef(ref)}`;
   return PAGES.find(([pattern]) => pattern.test(page))?.[1] || "Bookings";
 }
@@ -64,6 +66,14 @@ const VERBS: Record<string, string> = {
   LOGIN_FAILED: "wrong password at sign in",
   LOGIN_BLOCKED: "tried to sign in while switched off",
   BOOKING_OPEN: "opened booking",
+  BOOKING_CREATE: "made booking",
+  BOOKING_LINK: "made a payment link for booking",
+  BOOKING_LINK_CANCEL: "cancelled the payment link of booking",
+  BOOKING_PAID: "paid for booking",
+  LINK_CREATE: "made a payment link for",
+  LINK_CANCEL: "cancelled the payment link of",
+  LINK_PAID: "paid the payment link",
+  LINK_REFUNDED: "got money back for payment link",
   BOOKING_STATUS: "changed booking",
   BOOKING_CANCEL: "cancelled booking",
   BOOKING_TEST_FLAG: "changed the test mark on",
@@ -101,7 +111,7 @@ const VERBS: Record<string, string> = {
 export const ACTIVITY_GROUPS: { id: string; label: string; actions: string[] }[] = [
   { id: "changes", label: "Changes only", actions: Object.keys(VERBS).filter((a) => !/^(LOGIN|LOGOUT|.*_OPEN$)/.test(a)) },
   { id: "bookings", label: "Bookings", actions: Object.keys(VERBS).filter((a) => /^(BOOKING|FLIGHT|MESSAGES|OPERATIONS|CHARTER)/.test(a)) },
-  { id: "money", label: "Prices and payments", actions: ["PAYMENT_CHECK", ...Object.keys(VERBS).filter((a) => a.startsWith("SERVICE"))] },
+  { id: "money", label: "Prices and payments", actions: ["PAYMENT_CHECK", "BOOKING_PAID", "BOOKING_LINK", "BOOKING_LINK_CANCEL", "LINK_CREATE", "LINK_CANCEL", "LINK_PAID", "LINK_REFUNDED", ...Object.keys(VERBS).filter((a) => a.startsWith("SERVICE"))] },
   { id: "deleted", label: "Cancelled or deleted", actions: ["BOOKING_CANCEL", "BOOKING_BIN", "BOOKING_PURGE", "SERVICE_BIN", "SERVICE_PURGE"] },
   { id: "signin", label: "Sign in and out", actions: ["LOGIN", "LOGOUT", "LOGIN_FAILED", "LOGIN_BLOCKED"] },
   { id: "staff", label: "Staff and settings", actions: ["STAFF_ADD", "STAFF_UPDATE", "STAFF_PASSWORD", "STAFF_ON", "STAFF_OFF", "OWN_PASSWORD", "CONTACTS_UPDATE", "ROUTING_UPDATE"] },
@@ -111,7 +121,7 @@ export const verb = (item: ActivityItem) => VERBS[item.action] || item.action.to
 
 /** What it was done to. A long internal id is no help, so services show their name only. */
 export function objectOf(item: ActivityItem): string {
-  if (/^(SERVICE|STAFF)/.test(item.action)) return item.targetName || item.target || "";
+  if (/^(SERVICE|STAFF|LINK)/.test(item.action)) return item.targetName || item.target || "";
   const ref = item.target?.startsWith("SHF-") ? formatShortRef(item.target) : item.target || "";
   return [ref, item.targetName].filter(Boolean).join(", ");
 }
@@ -125,7 +135,9 @@ export const linkOf = (item: ActivityItem) =>
 function show(value: unknown, field: string): string {
   if (value === null || value === undefined || value === "") return "empty";
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (field === "Price" && typeof value === "number") return `₹${value.toLocaleString("en-IN")}`;
+  if (/^(Price|Amount|Discount|Refunded)$/.test(field) && typeof value === "number") {
+    return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(value) ? 0 : 2 })}`;
+  }
   const text = String(value);
   return /^[A-Z][A-Z_]+$/.test(text) ? text.charAt(0) + text.slice(1).toLowerCase().replace(/_/g, " ") : text;
 }

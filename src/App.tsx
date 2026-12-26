@@ -17,6 +17,8 @@ import { WhatsAppNotificationSettings } from "./pages/WhatsAppNotificationSettin
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
 import { Staff } from "./pages/Staff";
+import { NewBooking } from "./pages/NewBooking";
+import { PaymentLinks } from "./pages/PaymentLinks";
 import { useAuth } from "./auth/useAuth";
 import { homePath } from "./auth/access";
 import { ComingSoon } from "./pages/ComingSoon";
@@ -57,6 +59,22 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute need="bookings">
                 <Bookings />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/bookings/new"
+            element={
+              <ProtectedRoute need="bookings_create">
+                <NewBooking />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/payment-links"
+            element={
+              <ProtectedRoute need="payment_links">
+                <PaymentLinks />
               </ProtectedRoute>
             }
           />
