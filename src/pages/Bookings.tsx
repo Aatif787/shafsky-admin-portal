@@ -1,611 +1,429 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  fetchAdminBookings,
-  recycleBooking,
-  restoreBooking,
-  isBookingTestRecord,
-  setBookingsTestFlag,
-  updateBookingStatus,
-} from "../api/bookings";
-import { BookingsFilters } from "../components/bookings/BookingsFilters";
-import { BookingsTable } from "../components/bookings/BookingsTable";
-import { RecycleBookingModal } from "../components/bookings/BookingActionModals";
-import { BookingQuickDrawer } from "../components/bookings/BookingQuickDrawer";
-import { ActionToast, type ToastPayload } from "../components/ui/ActionToast";
+import { AlertTriangle, FlaskConical, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useBookingBoard } from "../context/BookingBoardContext";
+import { useBookingActions } from "../hooks/useBookingActions";
+import { BoardList } from "../components/bookings/BoardList";
 import type { BookingRecord } from "../types/dashboard";
-import type { BookingListFilters, BookingStatusType } from "../types/booking";
-import { AlertTriangle, ArrowUpDown, CheckCircle2, FlaskConical, RefreshCw, Trash2 } from "lucide-react";
-import { isAirportMeetGreetBooking } from "../lib/formatBooking";
-import { useAuth } from "../auth/useAuth";
+import {
+  BOARD_VIEWS,
+  SERVICE_GROUPS,
+  boardView,
+  byNewest,
+  byServiceTime,
+  dayGroup,
+  matchesSearch,
+  parseBoardView,
+  serviceAirport,
+  serviceGroup,
+  serviceMoment,
+  type BoardView,
+  type DayGroup,
+} from "../lib/bookingBoard";
 
-const PAGE_SIZE = 25;
+const STEP = 50;
 
-const VALID_STATUSES = new Set<string>([
-  "ALL",
-  "DRAFT",
-  "PENDING",
-  "CONFIRMED",
-  "ASSIGNED",
-  "IN_PROGRESS",
-  "COMPLETED",
-  "CANCELLED",
-  "REJECTED",
-]);
-
-function parseStatusParam(raw: string | null): BookingStatusType | "ALL" {
-  const upper = (raw || "ALL").toUpperCase();
-  return VALID_STATUSES.has(upper) ? (upper as BookingStatusType | "ALL") : "ALL";
+interface Section {
+  title: string;
+  hint?: string;
+  bookings: BookingRecord[];
 }
 
-const EMPTY_FILTERS: BookingListFilters = {
-  status: "ALL",
-  search: "",
-  serviceCategory: "ALL",
-  dateFrom: "",
-  dateTo: "",
+const DAY_SECTIONS: { id: DayGroup; title: string; hint?: string }[] = [
+  { id: "today", title: "Today" },
+  { id: "tomorrow", title: "Tomorrow" },
+  { id: "upcoming", title: "Later" },
+  { id: "nodate", title: "No service date", hint: "Ask the guest for the date" },
+  { id: "past", title: "Date has passed", hint: "Mark as completed if the service was delivered" },
+];
+
+function buildSections(view: BoardView, list: BookingRecord[]): Section[] {
+  if (view === "confirmed") {
+    return DAY_SECTIONS.map(({ id, title, hint }) => {
+      const bookings = list.filter((b) => dayGroup(b) === id).sort(byServiceTime);
+      return { title, hint, bookings: id === "past" ? bookings.reverse() : bookings };
+    });
+  }
+  if (view === "unpaid") {
+    const past = (b: BookingRecord) => dayGroup(b) === "past";
+    return [
+      { title: "Can still be saved", hint: "Service date is ahead. Nearest first", bookings: list.filter((b) => !past(b)).sort(byServiceTime) },
+      { title: "Date has passed", bookings: list.filter(past).sort(byNewest) },
+    ];
+  }
+  if (view === "other") {
+    return SERVICE_GROUPS.map((group) => ({
+      title: group,
+      bookings: list.filter((b) => serviceGroup(b) === group).sort(byNewest),
+    }));
+  }
+  if (view === "check") return [{ title: "", bookings: [...list].sort(byServiceTime) }];
+  return [{ title: "", bookings: [...list].sort(byNewest) }];
+}
+
+const EMPTY_TEXT: Record<BoardView, string> = {
+  confirmed: "No confirmed airport bookings.",
+  unpaid: "No unpaid airport bookings.",
+  check: "Nothing needs action right now.",
+  other: "No open bookings for other services.",
+  completed: "No completed bookings yet.",
+  cancelled: "No cancelled bookings.",
 };
 
+const fieldClass =
+  "h-9 rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-800 focus:border-[#0c4a5b] focus:outline-none focus:ring-2 focus:ring-[#0c4a5b]/15";
+
 export const Bookings: React.FC = () => {
-  const [searchParams] = useSearchParams();
-  const initialQ = searchParams.get("q") || "";
-  const initialStatus = parseStatusParam(searchParams.get("status"));
-  const { role } = useAuth();
-  const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
+  const board = useBookingBoard();
+  const actions = useBookingActions();
+  const [params, setParams] = useSearchParams();
 
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const view = parseBoardView(params.get("view") || params.get("status")) || "confirmed";
+  const query = params.get("q") || "";
+  const [airport, setAirport] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [group, setGroup] = useState("");
+  const [limit, setLimit] = useState(STEP);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const [datasetTab, setDatasetTab] = useState<"live" | "test" | "all">("live");
-  const [serviceGroupTab, setServiceGroupTab] = useState<"all" | "airport" | "other">("all");
-  const [sortOrder, setSortOrder] = useState<
-    "newest" | "airport_first" | "other_first" | "confirmed_first" | "pending_first"
-  >("newest");
-  const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
-  const [isTagging, setIsTagging] = useState(false);
-
-  const [filters, setFilters] = useState<BookingListFilters>({
-    ...EMPTY_FILTERS,
-    search: initialQ,
-    status: initialStatus,
-  });
-  const [debouncedSearch, setDebouncedSearch] = useState(initialQ);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const [recycleTarget, setRecycleTarget] = useState<BookingRecord | null>(null);
-  const [previewBooking, setPreviewBooking] = useState<BookingRecord | null>(null);
-  const [recycleLoading, setRecycleLoading] = useState(false);
-  const [toast, setToast] = useState<ToastPayload | null>(null);
-
-  const showToast = useCallback(
-    (
-      message: string,
-      opts?: { tone?: "success" | "error"; undoLabel?: string; onUndo?: () => void | Promise<void> }
-    ) => {
-      setToast({
-        id: Date.now(),
-        message,
-        tone: opts?.tone || "success",
-        undoLabel: opts?.undoLabel,
-        onUndo: opts?.onUndo,
-      });
-    },
-    []
-  );
-
-  useEffect(() => {
-    const q = searchParams.get("q") || "";
-    const statusParam = searchParams.get("status");
-    setFilters((prev) => {
-      const nextStatus = statusParam ? parseStatusParam(statusParam) : prev.status;
-      if (prev.search === q && prev.status === nextStatus) return prev;
-      return { ...prev, search: q, status: nextStatus };
-    });
-  }, [searchParams]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(filters.search), 350);
-    return () => clearTimeout(timer);
-  }, [filters.search]);
-
-  const prevKeyRef = useRef("");
-  const filterKey = `${filters.status}|${debouncedSearch}|${filters.serviceCategory}|${filters.dateFrom}|${filters.dateTo}`;
-
-  useEffect(() => {
-    if (prevKeyRef.current && prevKeyRef.current !== filterKey) {
-      setCurrentPage(1);
-    }
-    prevKeyRef.current = filterKey;
-  }, [filterKey]);
-
-  const loadBookings = useCallback(
-    async (page: number, nextFilters: BookingListFilters, search: string) => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-
-      setIsLoading(true);
-      setError(null);
-
-      const res = await fetchAdminBookings(
-        {
-          page,
-          pageSize: PAGE_SIZE,
-          status: nextFilters.status,
-          search,
-          serviceCategory: nextFilters.serviceCategory,
-          dateFrom: nextFilters.dateFrom,
-          dateTo: nextFilters.dateTo,
-        },
-        controller.signal
-      );
-
-      if (controller.signal.aborted) return;
-
-      if (res.error) {
-        setError(
-          res.error.toLowerCase().includes("session")
-            ? "Your session has expired. Please sign in again."
-            : "Unable to connect to operations service."
-        );
-      } else if (res.data) {
-        setBookings(res.data.items);
-        setTotal(res.data.total);
-        setTotalPages(res.data.totalPages);
-        setSelectedRefs(new Set());
-      }
-
-      setIsLoading(false);
-    },
-    []
-  );
-
-  useEffect(() => {
-    loadBookings(currentPage, filters, debouncedSearch);
-    return () => abortControllerRef.current?.abort();
-  }, [
-    currentPage,
-    filters.status,
-    filters.serviceCategory,
-    filters.dateFrom,
-    filters.dateTo,
-    debouncedSearch,
-    loadBookings,
-  ]);
-
-  const { visibleBookings, liveCount, testCount, airportCount, otherCount } = useMemo(() => {
-    const live = bookings.filter((b) => !isBookingTestRecord(b));
-    const test = bookings.filter((b) => isBookingTestRecord(b));
-    const scoped = datasetTab === "live" ? [...live] : datasetTab === "test" ? [...test] : [...bookings];
-    const airportList = scoped.filter((b) => isAirportMeetGreetBooking(b));
-    const otherList = scoped.filter((b) => !isAirportMeetGreetBooking(b));
-
-    const base =
-      serviceGroupTab === "airport"
-        ? [...airportList]
-        : serviceGroupTab === "other"
-          ? [...otherList]
-          : [...scoped];
-
-    const isConf = (b: BookingRecord) =>
-      ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes((b.status || "").toUpperCase());
-    const isPend = (b: BookingRecord) => (b.status || "").toUpperCase() === "PENDING";
-
-    if (sortOrder === "airport_first") {
-      base.sort((a, b) => Number(isAirportMeetGreetBooking(b)) - Number(isAirportMeetGreetBooking(a)));
-    } else if (sortOrder === "other_first") {
-      base.sort((a, b) => Number(isAirportMeetGreetBooking(a)) - Number(isAirportMeetGreetBooking(b)));
-    } else if (sortOrder === "confirmed_first") {
-      base.sort((a, b) => Number(isConf(b)) - Number(isConf(a)));
-    } else if (sortOrder === "pending_first") {
-      base.sort((a, b) => Number(isPend(b)) - Number(isPend(a)));
-    }
-    return {
-      visibleBookings: base,
-      liveCount: live.length,
-      testCount: test.length,
-      airportCount: airportList.length,
-      otherCount: otherList.length,
-    };
-  }, [bookings, datasetTab, serviceGroupTab, sortOrder]);
-
-  const handleQuickConfirm = async (booking: BookingRecord) => {
-    if (isTagging) return;
-    setIsTagging(true);
-    const res = await updateBookingStatus(booking.bookingRef, "CONFIRMED", booking.version);
-    setIsTagging(false);
-    if (!res.success) {
-      showToast(res.error || "Could not confirm booking.", { tone: "error" });
-      return;
-    }
-    setPreviewBooking((prev) =>
-      prev && prev.bookingRef === booking.bookingRef ? { ...prev, status: "CONFIRMED" } : prev
-    );
-    showToast(`${booking.passengerName}'s booking confirmed.`);
-    await loadBookings(currentPage, filters, debouncedSearch);
-  };
-
-  const handleToggleTestFlag = async (refs: string[], isTest: boolean) => {
-    if (!refs.length || isTagging) return;
-    setIsTagging(true);
-    const res = await setBookingsTestFlag(refs, isTest);
-    setIsTagging(false);
-    if (res.error) {
-      showToast(res.error, { tone: "error" });
-      return;
-    }
-    setPreviewBooking((prev) =>
-      prev && refs.includes(prev.bookingRef) ? { ...prev, isTest, is_test: isTest } : prev
-    );
-    setSelectedRefs(new Set());
-    showToast(
-      isTest
-        ? `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} to Test Bookings.`
-        : `Moved ${refs.length} booking${refs.length > 1 ? "s" : ""} back to Live Bookings.`,
-      {
-        undoLabel: "Undo",
-        onUndo: async () => {
-          await setBookingsTestFlag(refs, !isTest);
-          showToast("Reverted booking tag.");
-          await loadBookings(currentPage, filters, debouncedSearch);
-        },
-      }
-    );
-    await loadBookings(currentPage, filters, debouncedSearch);
-  };
-
-  const handleBulkRecycle = async (refs: string[]) => {
-    if (!refs.length || isTagging) return;
-    setIsTagging(true);
-    const succeeded: string[] = [];
-    const failures: string[] = [];
-    for (const ref of refs) {
-      const res = await recycleBooking(ref);
-      if (res.error) failures.push(`${ref}: ${res.error}`);
-      else succeeded.push(ref);
-    }
-    setIsTagging(false);
-    setSelectedRefs(new Set());
-    if (failures.length > 0) {
-      showToast(failures[0], { tone: "error" });
-    } else if (succeeded.length > 0) {
-      showToast(
-        succeeded.length === 1
-          ? `${succeeded[0]} moved to Recycle Bin.`
-          : `${succeeded.length} bookings moved to Recycle Bin.`,
-        {
-          undoLabel: "Undo",
-          onUndo: async () => {
-            for (const ref of succeeded) {
-              await restoreBooking(ref);
-            }
-            showToast(`Restored ${succeeded.length} booking${succeeded.length > 1 ? "s" : ""}.`);
-            await loadBookings(currentPage, filters, debouncedSearch);
-          },
+  const update = (next: Record<string, string>) =>
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        out.delete("status");
+        for (const [key, value] of Object.entries(next)) {
+          if (value) out.set(key, value);
+          else out.delete(key);
         }
-      );
-    }
-    await loadBookings(currentPage, filters, debouncedSearch);
-  };
-
-  const handleRecycle = async () => {
-    if (!recycleTarget || recycleLoading) return;
-    const targetRef = recycleTarget.bookingRef;
-    setRecycleLoading(true);
-    const res = await recycleBooking(targetRef);
-    setRecycleLoading(false);
-    if (res.error) {
-      showToast(res.error, { tone: "error" });
-      return;
-    }
-    setRecycleTarget(null);
-    showToast(`${targetRef} moved to Recycle Bin.`, {
-      undoLabel: "Undo",
-      onUndo: async () => {
-        const undoRes = await restoreBooking(targetRef);
-        if (undoRes.error) {
-          showToast(undoRes.error, { tone: "error" });
-        } else {
-          showToast(`${targetRef} restored.`);
-          await loadBookings(currentPage, filters, debouncedSearch);
-        }
+        return out;
       },
-    });
-    await loadBookings(currentPage, filters, debouncedSearch);
-  };
+      { replace: "q" in next && !("view" in next) }
+    );
 
-  const toggleSelectRef = (ref: string) => {
-    setSelectedRefs((prev) => {
+  useEffect(() => {
+    setLimit(STEP);
+    setSelected(new Set());
+    if (view !== "other") setGroup("");
+  }, [view, query, airport, from, to, board.showTest]);
+
+  // Only the newest bookings are loaded; a search must still find the older ones.
+  const { notLoaded, searchServer } = board;
+  useEffect(() => {
+    if (!notLoaded || query.trim().length < 3) return;
+    const timer = window.setTimeout(() => searchServer(query.trim()), 400);
+    return () => window.clearTimeout(timer);
+  }, [notLoaded, query, searchServer]);
+
+  const airports = useMemo(
+    () => [...new Set(board.bookings.map(serviceAirport).filter((a) => a.length === 3))].sort(),
+    [board.bookings]
+  );
+
+  const filtered = useMemo(() => {
+    const start = from ? new Date(`${from}T00:00:00+05:30`).getTime() : null;
+    const end = to ? new Date(`${to}T23:59:59+05:30`).getTime() : null;
+    return board.bookings.filter((b) => {
+      if (airport && serviceAirport(b) !== airport) return false;
+      if (start !== null || end !== null) {
+        const at = serviceMoment(b)?.at.getTime();
+        if (at === undefined) return false;
+        if (start !== null && at < start) return false;
+        if (end !== null && at > end) return false;
+      }
+      return matchesSearch(b, query);
+    });
+  }, [board.bookings, query, airport, from, to]);
+
+  const searching = query.trim() !== "";
+  const narrowed = Boolean(airport || from || to);
+
+  // A search looks everywhere: nobody should have to know which view a guest is in.
+  const allSections: Section[] = searching
+    ? BOARD_VIEWS.map((v) => ({
+        title: v.label,
+        bookings: filtered.filter((b) => boardView(b) === v.id).sort(byNewest),
+      }))
+    : buildSections(
+        view,
+        filtered.filter((b) => boardView(b) === view && (!group || serviceGroup(b) === group))
+      );
+
+  let room = limit;
+  const sections = allSections
+    .filter((s) => s.bookings.length > 0)
+    .map((s) => {
+      const shown = s.bookings.slice(0, Math.max(0, room));
+      room -= shown.length;
+      return { ...s, total: s.bookings.length, bookings: shown };
+    });
+  const total = sections.reduce((n, s) => n + s.total, 0);
+  const visible = sections.flatMap((s) => s.bookings);
+  const hidden = total - visible.length;
+
+  const groupCounts = SERVICE_GROUPS.map((g) => ({
+    g,
+    n: filtered.filter((b) => boardView(b) === "other" && serviceGroup(b) === g).length,
+  })).filter((x) => x.n > 0);
+
+  const toggle = (ref: string) =>
+    setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(ref)) next.delete(ref);
-      else next.add(ref);
+      if (!next.delete(ref)) next.add(ref);
       return next;
     });
-  };
 
-  const toggleSelectAll = () => {
-    const allSelected =
-      visibleBookings.length > 0 && visibleBookings.every((b) => selectedRefs.has(b.bookingRef));
-    if (allSelected) {
-      setSelectedRefs(new Set());
-    } else {
-      setSelectedRefs(new Set(visibleBookings.map((b) => b.bookingRef)));
-    }
+  const allSelected = visible.length > 0 && visible.every((b) => selected.has(b.bookingRef));
+
+  const runBulk = async (work: (refs: string[]) => Promise<void>) => {
+    await work([...selected]);
+    setSelected(new Set());
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Clean Single Header + Live vs Test Segmented Switch */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Bookings</h2>
-          <p className="text-xs mt-1" style={{ color: "var(--portal-muted)" }}>
-            {isLoading
-              ? "Loading reservations…"
-              : `${total.toLocaleString()} total record${total === 1 ? "" : "s"} · Click any row to preview, message, or confirm`}
-          </p>
-        </div>
-
-        <div
-          className="inline-flex items-center p-1 rounded-xl border self-start"
-          style={{
-            backgroundColor: "var(--portal-surface-2)",
-            borderColor: "var(--portal-border)",
-          }}
-          role="tablist"
-        >
-          {(
-            [
-              { id: "live", label: "Live Bookings", count: liveCount },
-              { id: "test", label: "Test Bookings", count: testCount },
-              { id: "all", label: "All", count: bookings.length },
-            ] as const
-          ).map((tab) => {
-            const active = datasetTab === tab.id;
+    <>
+    <div className="space-y-4 pb-10">
+      {/* Views */}
+      <nav aria-label="Booking views" className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
+        <div className="flex min-w-max gap-1 border-b border-slate-200">
+          {BOARD_VIEWS.map((v) => {
+            const active = !searching && v.id === view;
+            const n = board.counts[v.id];
             return (
               <button
-                key={tab.id}
+                key={v.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                title={v.help}
+                aria-current={active ? "page" : undefined}
                 onClick={() => {
-                  setDatasetTab(tab.id);
-                  setSelectedRefs(new Set());
+                  setGroup("");
+                  update({ view: v.id, q: "" });
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  active ? "shadow-sm" : "opacity-75 hover:opacity-100"
+                className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors ${
+                  active
+                    ? "border-[#0c4a5b] font-semibold text-slate-900"
+                    : "border-transparent font-medium text-slate-500 hover:text-slate-900"
                 }`}
-                style={{
-                  backgroundColor: active ? "var(--portal-surface)" : "transparent",
-                  color: active
-                    ? tab.id === "test"
-                      ? "#b45309"
-                      : "var(--portal-text)"
-                    : "var(--portal-muted)",
-                }}
               >
-                <span>{tab.label}</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-slate-500/10">
-                  {tab.count}
+                {v.label}
+                <span
+                  className={`min-w-[22px] rounded-md px-1.5 text-center text-xs tabular-nums ${
+                    v.id === "check" && n > 0
+                      ? "bg-orange-100 font-semibold text-orange-800"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {board.isLoading ? "…" : n}
                 </span>
               </button>
             );
           })}
         </div>
+      </nav>
+
+      {/* Find */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[220px] flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={query}
+            onChange={(e) => update({ q: e.target.value })}
+            aria-label="Search all bookings"
+            placeholder="Any passenger name, phone, booking number or flight"
+            className={`${fieldClass} w-full pl-9 pr-9`}
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => update({ q: "" })}
+              aria-label="Clear search"
+              className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <select aria-label="Airport" value={airport} onChange={(e) => setAirport(e.target.value)} className={fieldClass}>
+          <option value="">All airports</option>
+          {airports.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+        <div className="flex w-full gap-2 sm:w-auto">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-slate-500">
+          From
+          <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={`${fieldClass} min-w-0 flex-1`} />
+        </label>
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-slate-500">
+          To
+          <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={`${fieldClass} min-w-0 flex-1`} />
+        </label>
+        </div>
+        {narrowed && (
+          <button
+            type="button"
+            onClick={() => {
+              setAirport("");
+              setFrom("");
+              setTo("");
+            }}
+            className="h-9 rounded-lg px-2 text-[13px] font-medium text-[#0c4a5b] hover:underline"
+          >
+            Clear filters
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => board.refresh()}
+          disabled={board.isRefreshing}
+          className={`${fieldClass} inline-flex items-center gap-2 font-medium hover:bg-slate-50 disabled:opacity-60`}
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${board.isRefreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
+        {(board.testCount > 0 || board.showTest) && (
+          <button
+            type="button"
+            aria-pressed={board.showTest}
+            onClick={() => board.setShowTest(!board.showTest)}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium ${
+              board.showTest
+                ? "border-amber-300 bg-amber-50 text-amber-900"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            {board.showTest ? "Showing test bookings. Back to live" : `Test bookings (${board.testCount})`}
+          </button>
+        )}
       </div>
 
-      {/* Quick Status Pills + Sort Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { value: "ALL", label: "All Statuses" },
-              { value: "PENDING", label: "Needs Action (Pending)" },
-              { value: "CONFIRMED", label: "Confirmed" },
-              { value: "COMPLETED", label: "Completed" },
-              { value: "CANCELLED", label: "Cancelled" },
-            ] as const
-          ).map((pill) => {
-            const active = filters.status === pill.value;
-            return (
-              <button
-                key={pill.value}
-                type="button"
-                onClick={() => setFilters((prev) => ({ ...prev, status: pill.value }))}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
-                  active
-                    ? "bg-[#0b1b2b] text-white border-[#0b1b2b]"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900"
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Meet & Greet / Airport Services vs Others quick switcher */}
-          <div className="inline-flex items-center p-0.5 rounded-xl border border-slate-200 bg-white text-xs shadow-xs">
-            {(
-              [
-                { id: "all", label: "All Services", count: airportCount + otherCount },
-                { id: "airport", label: "Meet & Greet / Airport", count: airportCount },
-                { id: "other", label: "Other Services", count: otherCount },
-              ] as const
-            ).map((grp) => {
-              const active = serviceGroupTab === grp.id;
-              return (
-                <button
-                  key={grp.id}
-                  type="button"
-                  onClick={() => {
-                    setServiceGroupTab(grp.id);
-                    setSelectedRefs(new Set());
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition ${
-                    active ? "bg-[#0b1b2b] text-white" : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <span>{grp.label}</span>
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      active ? "text-[#d4b26a]" : "text-slate-400"
-                    }`}
-                  >
-                    {grp.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm">
-            <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-            <select
-              aria-label="Sort bookings"
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as any)}
-              className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer"
-            >
-              <option value="newest">Sort: Newest First</option>
-              <option value="airport_first">Sort: Meet &amp; Greet / Airport First</option>
-              <option value="other_first">Sort: Other Services First</option>
-              <option value="confirmed_first">Sort: Confirmed First</option>
-              <option value="pending_first">Sort: Pending First</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <BookingsFilters
-        filters={filters}
-        onFiltersChange={setFilters}
-        totalCount={total}
-        isLoading={isLoading}
-        onRefresh={() => loadBookings(currentPage, filters, debouncedSearch)}
-      />
-
-      {/* Bulk Live/Test Action Bar */}
-      {selectedRefs.size > 0 && (
-        <div className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#0b1b2b] text-white border border-[#c5a059]/35 shadow-sm">
-          <div className="text-xs font-medium flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-full bg-[#c5a059]/20 text-[#d4b26a] font-mono font-semibold">
-              {selectedRefs.size}
-            </span>
-            <span>selected</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+      {view === "other" && !searching && groupCounts.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Service">
+          {[{ g: "", n: groupCounts.reduce((s, x) => s + x.n, 0) }, ...groupCounts].map(({ g, n }) => (
             <button
+              key={g || "all"}
               type="button"
-              disabled={isTagging}
-              onClick={() => handleToggleTestFlag(Array.from(selectedRefs), true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition disabled:opacity-50"
+              aria-pressed={group === g}
+              onClick={() => setGroup(g)}
+              className={`rounded-lg border px-3 py-1.5 text-[13px] font-medium ${
+                group === g
+                  ? "border-[#0b1b2b] bg-[#0b1b2b] text-white"
+                  : "border-slate-200 bg-white text-slate-600 hover:text-slate-900"
+              }`}
             >
-              <FlaskConical className="h-3.5 w-3.5" />
-              Mark as Test
+              {g || "All"} <span className="tabular-nums opacity-70">{n}</span>
             </button>
-            <button
-              type="button"
-              disabled={isTagging}
-              onClick={() => handleToggleTestFlag(Array.from(selectedRefs), false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Move to Live
-            </button>
-            {canRecycle && (
-              <button
-                type="button"
-                disabled={isTagging}
-                onClick={() => handleBulkRecycle(Array.from(selectedRefs))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-xs font-semibold transition disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete ({selectedRefs.size})
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setSelectedRefs(new Set())}
-              className="px-2.5 py-1.5 text-xs text-white/70 hover:text-white"
-            >
-              Clear
-            </button>
-          </div>
+          ))}
         </div>
       )}
 
-      {error && (
-        <div className="border border-rose-200 bg-rose-50 rounded-xl p-4 flex items-start gap-3 shadow-xs">
-          <AlertTriangle className="h-5 w-5 text-rose-600 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            <p className="text-xs font-semibold text-rose-800">{error}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => loadBookings(currentPage, filters, debouncedSearch)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 hover:text-rose-900"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
+      {board.error && (
+        <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4" role="alert">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          <p className="flex-1 text-[13px] text-rose-900">
+            <strong className="font-semibold">Bookings could not be refreshed.</strong>{" "}
+            {board.lastUpdated ? "The list below may be out of date. " : ""}
+            {board.error}
+          </p>
+          <button type="button" onClick={() => board.refresh()} className="text-[13px] font-semibold text-rose-800 hover:underline">
+            Try again
           </button>
         </div>
       )}
 
-      {!error && (
-        <BookingsTable
-          bookings={visibleBookings}
-          currentPage={currentPage}
-          totalPages={totalPages}
-          pageSize={PAGE_SIZE}
-          totalItems={total}
-          onPageChange={(page) => {
-            if (page >= 1 && page <= totalPages && page !== currentPage) {
-              setCurrentPage(page);
-            }
-          }}
-          isLoading={isLoading}
-          canRecycle={canRecycle}
-          onSelectBooking={setPreviewBooking}
-          onQuickConfirm={handleQuickConfirm}
-          onRecycle={(booking) => setRecycleTarget(booking)}
-          selectedRefs={selectedRefs}
-          onToggleSelect={toggleSelectRef}
-          onToggleSelectAll={toggleSelectAll}
-          onToggleTestFlag={(booking) =>
-            handleToggleTestFlag([booking.bookingRef], !isBookingTestRecord(booking))
-          }
-          isTagging={isTagging}
-        />
+      {selected.size > 0 && (
+        <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl bg-[#0b1b2b] px-4 py-2.5 text-[13px] text-white">
+          <span className="mr-auto font-medium tabular-nums">{selected.size} selected</span>
+          <button
+            type="button"
+            onClick={() => setSelected(allSelected ? new Set() : new Set(visible.map((b) => b.bookingRef)))}
+            className="rounded-lg px-3 py-1.5 font-medium hover:bg-white/10"
+          >
+            {allSelected ? "Select none" : `Select all ${visible.length} shown`}
+          </button>
+          <button
+            type="button"
+            disabled={actions.busy}
+            onClick={() => runBulk((refs) => actions.setTest(refs, !board.showTest))}
+            className="rounded-lg px-3 py-1.5 font-medium hover:bg-white/10 disabled:opacity-50"
+          >
+            {board.showTest ? "Move to live" : "Mark as test"}
+          </button>
+          {actions.canRecycle && (
+            <button
+              type="button"
+              disabled={actions.busy}
+              onClick={() => runBulk(actions.recycle)}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-rose-200 hover:bg-white/10 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Move to bin
+            </button>
+          )}
+          <button type="button" onClick={() => setSelected(new Set())} aria-label="Clear selection" className="rounded-lg p-1.5 hover:bg-white/10">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       )}
 
-      <BookingQuickDrawer
-        booking={previewBooking}
-        onClose={() => setPreviewBooking(null)}
-        canRecycle={canRecycle}
-        busy={isTagging}
-        onQuickConfirm={handleQuickConfirm}
-        onToggleTestFlag={(b) => handleToggleTestFlag([b.bookingRef], !isBookingTestRecord(b))}
-        onRecycle={(b) => setRecycleTarget(b)}
-      />
-
-      {recycleTarget && (
-        <RecycleBookingModal
-          isOpen={Boolean(recycleTarget)}
-          onClose={() => setRecycleTarget(null)}
-          onConfirm={handleRecycle}
-          booking={recycleTarget}
-          isLoading={recycleLoading}
-        />
+      {board.isLoading ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading bookings">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100" />
+          ))}
+        </div>
+      ) : total === 0 ? (
+        !board.error && (
+          <div className="rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center text-sm text-slate-500">
+            {searching
+              ? `Nothing found for “${query}”.`
+              : narrowed
+                ? "No bookings here for this airport and date."
+                : EMPTY_TEXT[view]}
+          </div>
+        )
+      ) : (
+        <div className="space-y-7">
+          {sections
+            .filter((s) => s.bookings.length > 0)
+            .map((s) => (
+              <section key={s.title || view}>
+                {s.title && (
+                  <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-[15px] font-semibold text-slate-900">
+                    {s.title}
+                    <span className="text-[13px] font-medium tabular-nums text-slate-500">{s.total}</span>
+                    {s.hint && <span className="text-xs font-normal text-slate-500">{s.hint}</span>}
+                  </h2>
+                )}
+                <BoardList
+                  bookings={s.bookings}
+                  onOpen={actions.open}
+                  paidTwins={board.paidTwins}
+                  selected={selected}
+                  onToggle={toggle}
+                />
+              </section>
+            ))}
+        </div>
       )}
 
-      <ActionToast toast={toast} onDismiss={() => setToast(null)} />
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={() => setLimit((n) => n + STEP)}
+          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Show {Math.min(STEP, hidden)} more ({hidden} left)
+        </button>
+      )}
+      {board.notLoaded > 0 && !searching && (
+        <p className="text-center text-xs text-slate-500">
+          {board.notLoaded.toLocaleString("en-IN")} older bookings are not in these counts. Search to find one.
+        </p>
+      )}
     </div>
+    {actions.layer}
+    </>
   );
 };

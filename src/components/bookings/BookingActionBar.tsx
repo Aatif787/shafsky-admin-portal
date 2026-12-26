@@ -46,7 +46,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
         )}
       </div>
       <div className="flex flex-col gap-2">
-        {status === "PENDING" && (
+        {["PENDING", "DRAFT", "PENDING_VERIFICATION"].includes(status) && (
           <button
             type="button"
             onClick={onOpenConfirm}

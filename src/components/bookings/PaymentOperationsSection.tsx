@@ -66,9 +66,7 @@ export const PaymentOperationsSection: React.FC<PaymentOperationsSectionProps> =
           "Paid At",
           paidAt
             ? formatOperationalDateTime(String(paidAt))
-            : isPaid
-              ? formatOperationalDateTime(booking.createdAt)
-              : null
+            : null
         )}
         {row("Payment Channel", String(channel))}
         <button

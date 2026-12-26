@@ -153,7 +153,8 @@ export function formatServiceLabel(booking: BookingRecord): string {
       .join(" ");
   }
 
-  return trimmed;
+  // Packages are stored in lower case ("silver").
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**

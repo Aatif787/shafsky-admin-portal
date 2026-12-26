@@ -11,6 +11,7 @@ export type { BookingRecord } from "./dashboard";
 export type BookingStatusType =
   | "DRAFT"
   | "PENDING"
+  | "PENDING_VERIFICATION"
   | "CONFIRMED"
   | "ASSIGNED"
   | "IN_PROGRESS"
@@ -51,6 +52,9 @@ export interface PaginatedBookings {
 export interface BookingStatusUpdatePayload {
   status: BookingStatusType;
   version?: number;
+  /** Required by the server to confirm a booking that has no recorded payment. */
+  force_confirm?: boolean;
+  reason?: string;
 }
 
 /** Authoritative response for payment reconciliation endpoint (POST /api/payments/admin/reconcile-sync/{ref}). */

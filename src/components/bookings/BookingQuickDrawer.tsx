@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   X,
+  AlertTriangle,
   Copy,
   Check,
   ExternalLink,
@@ -10,7 +11,6 @@ import {
   Mail,
   MessageCircle,
   Plane,
-  Calendar,
   CreditCard,
   FlaskConical,
   Trash2,
@@ -22,44 +22,67 @@ import { BookingStatusBadge } from "./BookingStatusBadge";
 import { isBookingTestRecord } from "../../api/bookings";
 import { formatCurrencyINR, formatOperationalDateTime } from "../../lib/dateUtils";
 import {
+  bookingAsText,
+  checkReason,
+  formatServiceDay,
+  formatServiceTime,
+  getPassengers,
+  journeyType,
+  passengerCount,
+  serviceAirport,
+  serviceGroup,
+} from "../../lib/bookingBoard";
+import { PaymentPill } from "./PaymentPill";
+import { FlightCheck } from "./FlightCheck";
+import {
   buildWhatsAppUrl,
-  formatPassengerCount,
-  formatPaymentBadge,
   formatRouteDisplay,
   formatServiceLabel,
   formatShortRef,
   safeText,
 } from "../../lib/formatBooking";
-import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../../lib/bookingEnquiry";
+import { isQuoteEnquiry, enquiryRouteLabel } from "../../lib/bookingEnquiry";
 
 interface BookingQuickDrawerProps {
   booking: BookingRecord | null;
   onClose: () => void;
   canRecycle?: boolean;
   busy?: boolean;
+  /** Called after the drawer itself changed the booking. */
+  onChanged?: () => void | Promise<void>;
   onQuickConfirm?: (booking: BookingRecord) => void | Promise<void>;
   onToggleTestFlag?: (booking: BookingRecord) => void | Promise<void>;
   onRecycle?: (booking: BookingRecord) => void;
 }
 
-const PAY_TONE_CLASSES: Record<string, string> = {
-  emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  amber: "bg-amber-50 text-amber-800 border-amber-200",
-  rose: "bg-rose-50 text-rose-800 border-rose-200",
-  slate: "bg-slate-100 text-slate-700 border-slate-200",
-};
+/** Answers from an enquiry form, such as hotel dates or cargo weight. */
+function requestDetails(booking: BookingRecord): [string, string][] {
+  const details = booking.metadataJson?.details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return [];
+  return Object.entries(details as Record<string, unknown>)
+    .map(([key, value]): [string, string] => [key.replace(/_/g, " "), safeText(value)])
+    .filter(([, value]) => value !== "");
+}
+
+const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="flex items-start justify-between gap-4">
+    <span className="shrink-0" style={{ color: "var(--portal-muted)" }}>{label}</span>
+    <span className="min-w-0 break-words text-right font-medium">{children}</span>
+  </div>
+);
 
 export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
   booking,
   onClose,
   canRecycle = false,
   busy = false,
+  onChanged,
   onQuickConfirm,
   onToggleTestFlag,
   onRecycle,
 }) => {
   const navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"ref" | "all" | null>(null);
 
   useEffect(() => {
     if (!booking) return;
@@ -75,16 +98,19 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
   const isTest = isBookingTestRecord(booking);
   const quote = isQuoteEnquiry(booking);
   const statusUpper = (booking.status || "").toUpperCase();
-  const canConfirm = statusUpper === "PENDING" || statusUpper === "DRAFT";
+  const canConfirm = ["PENDING", "DRAFT", "PENDING_VERIFICATION"].includes(statusUpper);
   const route = quote
     ? { text: enquiryRouteLabel(booking), compact: enquiryRouteLabel(booking), isEmpty: false }
     : formatRouteDisplay(booking.originCode, booking.destCode);
-  const travelDate = quote
-    ? enquiryServiceDate(booking) || formatOperationalDateTime(booking.departureTime || booking.createdAt)
-    : formatOperationalDateTime(booking.departureTime || booking.createdAt);
-  const payBadge = formatPaymentBadge(booking);
+  const airport = serviceGroup(booking) === "Airport";
+  const people = getPassengers(booking);
+  const total = passengerCount(booking);
+  const time = formatServiceTime(booking);
+  const reason = checkReason(booking);
+  const request = requestDetails(booking);
+  const paymentId =
+    safeText(booking.metadataJson?.razorpay_payment_id) || safeText(booking.metadataJson?.payment_id);
   const whatsappUrl = buildWhatsAppUrl(booking);
-  const passengerSummary = formatPassengerCount(booking);
   const cleanNotes =
     typeof booking.notes === "string"
       ? booking.notes.replace(/\[TEST_BOOKING\]/g, "").trim()
@@ -94,13 +120,15 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
   const safeEmail = safeText(booking.passengerEmail);
   const safeName = safeText(booking.passengerName) || "Unnamed Passenger";
 
-  const handleCopyRef = async () => {
+  const copy = async (what: "ref" | "all") => {
     try {
-      await navigator.clipboard.writeText(booking.bookingRef);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(
+        what === "ref" ? booking.bookingRef : bookingAsText(booking, formatServiceLabel(booking))
+      );
+      setCopied(what);
+      window.setTimeout(() => setCopied(null), 1800);
     } catch {
-      // ignore clipboard errors
+      // The browser refused clipboard access; the text stays on screen to copy by hand.
     }
   };
 
@@ -130,7 +158,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleCopyRef}
+                onClick={() => copy("ref")}
                 title={`Copy full reference: ${booking.bookingRef}`}
                 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[#0c4a5b] hover:underline"
               >
@@ -138,7 +166,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                 <span className="text-[11px] opacity-60 font-normal hidden sm:inline">
                   ({booking.bookingRef})
                 </span>
-                {copied ? (
+                {copied === "ref" ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
                 ) : (
                   <Copy className="h-3 w-3 opacity-60" />
@@ -157,13 +185,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <BookingStatusBadge status={booking.status} size="md" />
-              <span
-                className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                  PAY_TONE_CLASSES[payBadge.tone]
-                }`}
-              >
-                {payBadge.label}
-              </span>
+              <PaymentPill booking={booking} />
             </div>
           </div>
 
@@ -179,6 +201,15 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {reason && (
+            <div className="flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 p-3 text-[13px] font-medium text-orange-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {reason}
+            </div>
+          )}
+
+          {onChanged && <FlightCheck key={booking.id} booking={booking} onDone={onChanged} />}
+
           {/* Primary Action Card */}
           <div
             className="rounded-2xl border p-4 space-y-3"
@@ -219,6 +250,18 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => copy("all")}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--portal-surface)",
+                  borderColor: "var(--portal-border)",
+                }}
+              >
+                {copied === "all" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied === "all" ? "Copied" : "Copy details"}
+              </button>
               {onToggleTestFlag && (
                 <button
                   type="button"
@@ -251,107 +294,41 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
             </div>
           </div>
 
-          {/* 2. Trip & Flight Summary */}
-          <div className="space-y-2.5">
-            <h3
-              className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-              style={{ color: "var(--portal-muted)" }}
-            >
-              <Plane className="h-3.5 w-3.5" />
-              Trip & Service
-            </h3>
-            <div
-              className="rounded-2xl border p-4 space-y-3 text-xs"
-              style={{ borderColor: "var(--portal-border)" }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span style={{ color: "var(--portal-muted)" }}>Service</span>
-                <span className="font-semibold text-right">{formatServiceLabel(booking)}</span>
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span style={{ color: "var(--portal-muted)" }}>Route</span>
-                <span
-                  className={`font-medium text-right ${
-                    route.isEmpty ? "italic opacity-60" : ""
-                  }`}
-                >
-                  {route.text}
-                </span>
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span style={{ color: "var(--portal-muted)" }}>Flight Number</span>
-                <span className="font-mono font-semibold">
-                  {safeFlightNum || <span className="font-sans font-normal italic opacity-60">Not provided</span>}
-                </span>
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <span className="inline-flex items-center gap-1" style={{ color: "var(--portal-muted)" }}>
-                  <Calendar className="h-3 w-3" />
-                  Travel Date
-                </span>
-                <span className="font-medium tabular-nums text-right">{travelDate}</span>
-              </div>
-              {passengerSummary ? (
-                <div className="flex items-start justify-between gap-3">
-                  <span style={{ color: "var(--portal-muted)" }}>Passengers</span>
-                  <span className="font-semibold tabular-nums text-right">
-                    {passengerSummary}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {/* 3. Billing & Payment */}
-          <div className="space-y-2.5">
-            <h3
-              className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-              style={{ color: "var(--portal-muted)" }}
-            >
-              <CreditCard className="h-3.5 w-3.5" />
-              Billing Summary
-            </h3>
-            <div
-              className="rounded-2xl border p-4 flex items-center justify-between gap-3"
-              style={{ borderColor: "var(--portal-border)" }}
-            >
-              <div>
-                <div className="text-[11px]" style={{ color: "var(--portal-muted)" }}>
-                  Total Amount
-                </div>
-                <div className="text-xl font-semibold tabular-nums mt-0.5">
-                  {quote ? (
-                    <span className="text-sm font-normal italic opacity-70">Quote requested</span>
-                  ) : (
-                    formatCurrencyINR(booking.totalAmount)
-                  )}
-                </div>
-              </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-semibold border ${
-                  PAY_TONE_CLASSES[payBadge.tone]
-                }`}
-              >
-                {payBadge.label}
-              </span>
-            </div>
-          </div>
-
           {/* 4. Quick Passenger Contact */}
           <div className="space-y-2.5">
             <h3
-              className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
+              className="text-[13px] font-semibold flex items-center gap-1.5"
               style={{ color: "var(--portal-muted)" }}
             >
               <User className="h-3.5 w-3.5" />
-              Passenger Contact
+              Passengers ({total})
             </h3>
             <div
               className="rounded-2xl border p-4 space-y-3 text-xs"
               style={{ borderColor: "var(--portal-border)" }}
             >
-              <div className="space-y-1">
-                <div className="font-semibold">{safeName}</div>
+              <ol className="space-y-2">
+                {people.map((p, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="w-4 shrink-0 text-right tabular-nums" style={{ color: "var(--portal-muted)" }}>{i + 1}</span>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold break-words">
+                        {p.name}
+                        {p.age && <span className="font-normal" style={{ color: "var(--portal-muted)" }}> · age {p.age}</span>}
+                      </div>
+                      {i > 0 && p.phone && p.phone !== safePhone && (
+                        <div className="tabular-nums" style={{ color: "var(--portal-muted)" }}>{p.phone}</div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {total > people.length && (
+                <div className="rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                  Booked for {total}. {total - people.length} name{total - people.length === 1 ? " is" : "s are"} not given.
+                </div>
+              )}
+              <div className="space-y-1 border-t pt-3" style={{ borderColor: "var(--portal-border)" }}>
                 {safePhone && (
                   <div className="tabular-nums" style={{ color: "var(--portal-muted)" }}>
                     {safePhone}
@@ -425,11 +402,94 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
             </div>
           </div>
 
+          {/* 2. Trip & Flight Summary */}
+          <div className="space-y-2.5">
+            <h3
+              className="text-[13px] font-semibold flex items-center gap-1.5"
+              style={{ color: "var(--portal-muted)" }}
+            >
+              <Plane className="h-3.5 w-3.5" />
+              Trip and service
+            </h3>
+            <div
+              className="rounded-2xl border p-4 space-y-3 text-xs"
+              style={{ borderColor: "var(--portal-border)" }}
+            >
+              <Row label="When">
+                {formatServiceDay(booking)}
+                {time && `, ${time} IST`}
+              </Row>
+              <Row label="Service">{airport ? formatServiceLabel(booking) : safeText(booking.serviceType) || formatServiceLabel(booking)}</Row>
+              {airport && (
+                <Row label="Service airport">
+                  {serviceAirport(booking) || "Not given"}
+                  {journeyType(booking) && ` (${journeyType(booking).toLowerCase()})`}
+                </Row>
+              )}
+              {safeText(booking.metadataJson?.terminal) && (
+                <Row label="Terminal">{safeText(booking.metadataJson?.terminal)}</Row>
+              )}
+              <Row label="Route">
+                <span className={route.isEmpty ? "opacity-60" : ""}>{route.text}</span>
+              </Row>
+              {(airport || safeFlightNum) && <Row label="Flight">{safeFlightNum || "Not given"}</Row>}
+              <Row label="Booked on">{formatOperationalDateTime(booking.createdAt)}</Row>
+            </div>
+          </div>
+
+          {request.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-[13px] font-semibold flex items-center gap-1.5" style={{ color: "var(--portal-muted)" }}>
+                <FileText className="h-3.5 w-3.5" />
+                What the guest asked for
+              </h3>
+              <div className="rounded-2xl border p-4 space-y-2.5 text-xs" style={{ borderColor: "var(--portal-border)" }}>
+                {request.map(([label, value]) => (
+                  <Row key={label} label={label.charAt(0).toUpperCase() + label.slice(1)}>{value}</Row>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Billing & Payment */}
+          <div className="space-y-2.5">
+            <h3
+              className="text-[13px] font-semibold flex items-center gap-1.5"
+              style={{ color: "var(--portal-muted)" }}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Payment
+            </h3>
+            <div
+              className="rounded-2xl border p-4 flex items-center justify-between gap-3"
+              style={{ borderColor: "var(--portal-border)" }}
+            >
+              <div>
+                <div className="text-[11px]" style={{ color: "var(--portal-muted)" }}>
+                  Total Amount
+                </div>
+                <div className="text-xl font-semibold tabular-nums mt-0.5">
+                  {quote ? (
+                    <span className="text-sm font-normal italic opacity-70">Quote requested</span>
+                  ) : (
+                    formatCurrencyINR(booking.totalAmount)
+                  )}
+                </div>
+              </div>
+              <PaymentPill booking={booking} />
+            </div>
+            {paymentId && (
+              <div className="text-xs" style={{ color: "var(--portal-muted)" }}>
+                Payment ID <span className="font-mono">{paymentId}</span>
+              </div>
+            )}
+          </div>
+
           {/* Notes (if any) */}
           {cleanNotes && (
             <div className="space-y-2">
               <h3
-                className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
+                className="text-[13px] font-semibold flex items-center gap-1.5"
                 style={{ color: "var(--portal-muted)" }}
               >
                 <FileText className="h-3.5 w-3.5" />

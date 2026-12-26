@@ -7,6 +7,7 @@ import { apiFetch } from "./client";
 import type { BookingRecord } from "../types/dashboard";
 import type {
   BookingListQuery,
+  BookingStatusUpdatePayload,
   BookingStatusType,
   PaginatedBookings,
   PaginatedDeletionLog,
@@ -16,6 +17,10 @@ import type {
   MutationResult,
 } from "../types/booking";
 
+const NO_PAYMENT_PROOF = "without payment proof";
+export const NO_PAYMENT_MESSAGE =
+  "The server has no payment record for this booking. Reconcile the payment first, or give a reason to confirm without it.";
+
 /**
  * Parses HTTP status codes and backend error messages into clear, actionable operator text.
  */
@@ -24,7 +29,16 @@ export function parseApiError(
   backendDetail?: string | null,
   fallbackMessage = "Unable to complete the operation. Please try again."
 ): { message: string; isConcurrencyConflict: boolean } {
-  if (status === 409 || (backendDetail && backendDetail.toLowerCase().includes("version mismatch"))) {
+  // The server also answers 409 for "flight not verified" and "not paid". Those
+  // reasons must reach the operator instead of a wrong "someone else changed it".
+  const detail = (backendDetail || "").toLowerCase();
+  if (detail.includes(NO_PAYMENT_PROOF)) {
+    return { message: NO_PAYMENT_MESSAGE, isConcurrencyConflict: false };
+  }
+  if (status === 409 && detail && !/concurrency conflict|version mismatch/.test(detail)) {
+    return { message: backendDetail!, isConcurrencyConflict: false };
+  }
+  if (status === 409 || detail.includes("version mismatch")) {
     return {
       message: "This booking was updated by another operator. Refreshing the latest data.",
       isConcurrencyConflict: true,
@@ -212,12 +226,15 @@ export async function fetchBookingDetail(
 export async function updateBookingStatus(
   identifier: string,
   newStatus: BookingStatusType,
-  version?: number
+  version?: number,
+  unpaidReason?: string
 ): Promise<MutationResult<BookingRecord>> {
   try {
-    const payload: { status: string; version?: number } = {
-      status: newStatus,
-    };
+    const payload: BookingStatusUpdatePayload = { status: newStatus };
+    if (unpaidReason) {
+      payload.force_confirm = true;
+      payload.reason = unpaidReason;
+    }
     if (typeof version === "number") {
       payload.version = version;
     }
@@ -577,4 +594,29 @@ export async function fetchDeletionLog(
     }
     return { data: null, error: err?.message || "Failed to load deletion log." };
   }
+}
+
+/** Looks the flight up with the airline data provider and stores the result. */
+export async function verifyFlight(bookingRef: string): Promise<{ ok: boolean; text: string }> {
+  const res = await apiFetch<any>(
+    `/api/bookings/admin/${encodeURIComponent(bookingRef)}/flight/verify`,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+  if (res.error) return { ok: false, text: res.error };
+  const result = res.data?.verificationResult;
+  return result?.verified
+    ? { ok: true, text: "Flight verified." }
+    : { ok: false, text: result?.errorMessage || "The flight could not be verified." };
+}
+
+/** Records that a person checked the flight. The server keeps who, when and why. */
+export async function approveFlight(
+  bookingRef: string,
+  reason: string
+): Promise<{ ok: boolean; text: string }> {
+  const res = await apiFetch<BookingRecord>(
+    `/api/bookings/admin/${encodeURIComponent(bookingRef)}/flight/manual-approve`,
+    { method: "POST", body: JSON.stringify({ reason }) }
+  );
+  return res.error ? { ok: false, text: res.error } : { ok: true, text: "Flight approved." };
 }

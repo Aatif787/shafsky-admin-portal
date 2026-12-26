@@ -1,8 +1,12 @@
 import React from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
-  ClipboardList,
+  AlertTriangle,
+  Archive,
+  BadgeCheck,
+  Hotel,
+  XCircle,
   Plane,
   CreditCard,
   Radio,
@@ -11,9 +15,21 @@ import {
   PhoneCall,
   MessageCircle,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../../auth/useAuth";
 import { isAdminRole, isStaffOrAdminRole, isSuperAdminRole } from "../../auth/roles";
+import { useBookingBoard } from "../../context/BookingBoardContext";
+import { BOARD_VIEWS, parseBoardView, type BoardView } from "../../lib/bookingBoard";
+
+const VIEW_ICONS: Record<BoardView, LucideIcon> = {
+  confirmed: BadgeCheck,
+  unpaid: CreditCard,
+  check: AlertTriangle,
+  other: Hotel,
+  completed: Archive,
+  cancelled: XCircle,
+};
 
 interface SidebarProps {
   isOpen: boolean;
@@ -24,6 +40,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }) => {
   const location = useLocation();
   const { role } = useAuth();
+  const { counts, isLoading } = useBookingBoard();
   const admin = isAdminRole(role);
   const staff = isStaffOrAdminRole(role);
   const superAdmin = isSuperAdminRole(role);
@@ -31,16 +48,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
 
   const navGroups = [
     {
-      title: "Operations",
+      title: "Desks",
       items: [
-        ...(admin ? [{ name: "Overview", path: "/", icon: LayoutDashboard }] : []),
-        ...(admin ? [{ name: "Bookings", path: "/bookings", icon: ClipboardList }] : []),
         ...(staff ? [{ name: "Live Operations", path: "/operations", icon: Radio }] : []),
         ...(admin ? [{ name: "Charter Desk", path: "/charter", icon: Plane }] : []),
       ],
     },
     {
-      title: "Catalog & Comms",
+      title: "Website and WhatsApp",
       items: [
         ...(admin ? [{ name: "Services & Pricing", path: "/pricing", icon: Coins }] : []),
         ...(admin ? [{ name: "Website Contacts", path: "/contact-settings", icon: PhoneCall }] : []),
@@ -50,13 +65,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
       ],
     },
     {
-      title: "Administration",
+      title: "Records",
       items: [
-        ...(admin ? [{ name: "Payments", path: "/payments", icon: CreditCard }] : []),
         ...(canManageBin ? [{ name: "Recycle Bin", path: "/bookings/bin", icon: Trash2 }] : []),
       ],
     },
   ].filter((g) => g.items.length > 0);
+
+  const params = new URLSearchParams(location.search);
+  const activeView =
+    location.pathname === "/bookings" && !params.get("q")
+      ? parseBoardView(params.get("view") || params.get("status")) || "confirmed"
+      : null;
+  const linkClass = (active: boolean) =>
+    `flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+      active
+        ? "bg-white/[0.11] text-white ring-1 ring-white/10"
+        : "text-white/70 hover:bg-white/[0.05] hover:text-white"
+    }`;
 
   const liveLabel = backendLive === false ? "Offline" : "Connected";
   const liveColor = backendLive === false ? "text-rose-400" : "text-emerald-400";
@@ -101,36 +127,64 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-5" aria-label="Admin navigation">
+          {admin && (
+            <div className="space-y-1">
+              <NavLink to="/" end onClick={onClose} className={({ isActive }) => linkClass(isActive)}>
+                <LayoutDashboard className="h-4 w-4 shrink-0 opacity-70" />
+                Overview
+              </NavLink>
+              <div className="px-3 pb-1 pt-3 text-xs font-medium text-white/45">Bookings</div>
+              {BOARD_VIEWS.map((view) => {
+                const Icon = VIEW_ICONS[view.id];
+                const active = activeView === view.id;
+                const count = counts[view.id];
+                const urgent = view.id === "check" && count > 0;
+                return (
+                  <Link
+                    key={view.id}
+                    to={`/bookings?view=${view.id}`}
+                    onClick={onClose}
+                    title={view.help}
+                    aria-current={active ? "page" : undefined}
+                    className={linkClass(active)}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${active ? "text-[#d4b26a]" : urgent ? "text-orange-300" : "opacity-70"}`}
+                    />
+                    <span className="flex-1 truncate">{view.label}</span>
+                    {!isLoading && (
+                      <span
+                        className={`min-w-[22px] rounded-md px-1.5 text-center text-xs tabular-nums ${
+                          urgent ? "bg-orange-400 font-semibold text-[#0b1b2b]" : "bg-white/10 text-white/80"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
           {navGroups.map((group) => (
             <div key={group.title} className="space-y-1">
-              <div className="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40 mb-1.5">
+              <div className="px-3 pb-1 text-xs font-medium text-white/45">
                 {group.title}
               </div>
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const isBookingsRoot =
-                  item.path === "/bookings" &&
-                  location.pathname.startsWith("/bookings") &&
-                  !location.pathname.startsWith("/bookings/bin");
                 return (
                   <NavLink
                     key={item.path}
                     to={item.path}
-                    end={item.path === "/" || item.path === "/bookings"}
                     onClick={() => onClose()}
-                    className={({ isActive }) =>
-                      `flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all ${
-                        isActive || isBookingsRoot
-                          ? "bg-white/[0.11] text-white shadow-sm ring-1 ring-white/10"
-                          : "text-white/65 hover:bg-white/[0.05] hover:text-white"
-                      }`
-                    }
+                    className={({ isActive }) => linkClass(isActive)}
                   >
                     {({ isActive }) => (
                       <>
                         <Icon
                           className={`h-4 w-4 shrink-0 ${
-                            isActive || isBookingsRoot ? "text-[#d4b26a]" : "text-white/45"
+                            isActive ? "text-[#d4b26a]" : "opacity-70"
                           }`}
                         />
                         <span className="truncate">{item.name}</span>

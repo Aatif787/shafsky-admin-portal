@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  NO_PAYMENT_MESSAGE,
   fetchBookingDetail,
   updateBookingStatus,
   cancelBooking,
@@ -39,7 +40,16 @@ import {
   FinancialSection,
 } from "../components/bookings/BookingDetailSections";
 import { BookingStatusBadge } from "../components/bookings/BookingStatusBadge";
-import { formatOperationalDateTime } from "../lib/dateUtils";
+import { PaymentPill } from "../components/bookings/PaymentPill";
+import { FlightCheck } from "../components/bookings/FlightCheck";
+import { useBookingBoard } from "../context/BookingBoardContext";
+import {
+  boardView,
+  checkReason,
+  formatServiceDay,
+  formatServiceTime,
+  getPassengers,
+} from "../lib/bookingBoard";
 import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../lib/bookingEnquiry";
 import { useAuth } from "../auth/useAuth";
 
@@ -47,6 +57,7 @@ export const BookingDetail: React.FC = () => {
   const { bookingRef } = useParams<{ bookingRef: string }>();
   const navigate = useNavigate();
   const { role } = useAuth();
+  const { refresh: refreshBoard } = useBookingBoard();
   const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
 
   const [booking, setBooking] = useState<BookingRecord | null>(null);
@@ -58,6 +69,7 @@ export const BookingDetail: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
 
+  const [noPaymentRecord, setNoPaymentRecord] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [advanceTarget, setAdvanceTarget] = useState<BookingStatusType | null>(null);
@@ -104,13 +116,22 @@ export const BookingDetail: React.FC = () => {
     setActionError(null);
   };
 
-  const handleConfirmBooking = async () => {
+  const handleConfirmBooking = async (unpaidReason?: string) => {
     if (!booking || actionLoading) return;
     clearBanners();
     setActionLoading(true);
-    const res = await updateBookingStatus(booking.bookingRef, "CONFIRMED", booking.version);
+    const res = await updateBookingStatus(
+      booking.bookingRef,
+      "CONFIRMED",
+      booking.version,
+      unpaidReason
+    );
     if (!isMountedRef.current) return;
     setActionLoading(false);
+    if (res.error === NO_PAYMENT_MESSAGE) {
+      setNoPaymentRecord(true);
+      return;
+    }
     setShowConfirmModal(false);
     if (res.isConcurrencyConflict) {
       setIsConflict(true);
@@ -122,6 +143,7 @@ export const BookingDetail: React.FC = () => {
     else {
       setActionSuccess(`Booking ${booking.bookingRef} was confirmed.`);
       await loadDetail(true);
+      refreshBoard();
     }
   };
 
@@ -143,6 +165,7 @@ export const BookingDetail: React.FC = () => {
     else {
       setActionSuccess(`Booking ${booking.bookingRef} has been cancelled.`);
       await loadDetail(true);
+      refreshBoard();
     }
   };
 
@@ -164,6 +187,7 @@ export const BookingDetail: React.FC = () => {
     else {
       setActionSuccess(`Booking ${booking.bookingRef} updated to ${advanceTarget}.`);
       await loadDetail(true);
+      refreshBoard();
     }
   };
 
@@ -184,6 +208,7 @@ export const BookingDetail: React.FC = () => {
             : `Gateway reconciliation complete. Status: ${res.data.status}`)
       );
       await loadDetail(true);
+      refreshBoard();
     }
   };
 
@@ -198,6 +223,7 @@ export const BookingDetail: React.FC = () => {
     else {
       setActionSuccess(res.data?.message || `Notifications queued for ${booking.bookingRef}.`);
       await loadDetail(true);
+      refreshBoard();
     }
   };
 
@@ -213,6 +239,7 @@ export const BookingDetail: React.FC = () => {
       setActionError(res.error);
       return;
     }
+    refreshBoard();
     navigate("/bookings/bin");
   };
 
@@ -221,7 +248,7 @@ export const BookingDetail: React.FC = () => {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate("/bookings")}
+          onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -240,7 +267,7 @@ export const BookingDetail: React.FC = () => {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate("/bookings")}
+          onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -263,13 +290,10 @@ export const BookingDetail: React.FC = () => {
     );
   }
 
-  const pay = (booking.metadataJson?.payment_status || "—").toString();
   const quoteOnly = isQuoteEnquiry(booking);
   const subtitleDate = quoteOnly
     ? enquiryServiceDate(booking)
-    : booking.departureTime
-      ? formatOperationalDateTime(booking.departureTime)
-      : null;
+    : [formatServiceDay(booking), formatServiceTime(booking)].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-5 pb-8">
@@ -277,7 +301,7 @@ export const BookingDetail: React.FC = () => {
         <div>
           <button
             type="button"
-            onClick={() => navigate("/bookings")}
+            onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors mb-2"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -291,13 +315,11 @@ export const BookingDetail: React.FC = () => {
                 Quote enquiry
               </span>
             ) : (
-              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                {pay}
-              </span>
+              <PaymentPill booking={booking} />
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1.5 font-medium">
-            {booking.passengerName}
+            {getPassengers(booking).map((p) => p.name).join(", ")}
             {quoteOnly
               ? ` · ${enquiryRouteLabel(booking)}`
               : booking.flightNum
@@ -347,10 +369,17 @@ export const BookingDetail: React.FC = () => {
         </div>
       )}
 
+      {checkReason(booking) && (
+        <div className="flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-[13px] font-medium text-orange-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {checkReason(booking)}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-10 gap-5">
         <div className="lg:col-span-7 space-y-5">
-          <OverviewSection booking={booking} />
           <CustomerSection booking={booking} />
+          <OverviewSection booking={booking} />
           {quoteOnly ? (
             <EnquirySection booking={booking} />
           ) : (
@@ -367,6 +396,13 @@ export const BookingDetail: React.FC = () => {
         </div>
 
         <div className="lg:col-span-3 space-y-5">
+          <FlightCheck
+            booking={booking}
+            onDone={async () => {
+              await loadDetail(true);
+              refreshBoard();
+            }}
+          />
           {quoteOnly ? (
             <FinancialSection booking={booking} />
           ) : (
@@ -408,6 +444,7 @@ export const BookingDetail: React.FC = () => {
         isOpen={showConfirmModal}
         onClose={() => setShowConfirmModal(false)}
         onConfirm={handleConfirmBooking}
+        noPaymentRecord={noPaymentRecord}
         booking={booking}
         isLoading={actionLoading}
       />

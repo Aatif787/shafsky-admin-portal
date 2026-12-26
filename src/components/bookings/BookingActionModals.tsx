@@ -3,11 +3,12 @@
  * Accessible, safe confirmation dialogs for operational booking mutations.
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, RefreshCw, X } from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import type { BookingStatusType } from "../../types/booking";
 import { formatCurrencyINR } from "../../lib/dateUtils";
+import { paymentState } from "../../lib/bookingBoard";
 
 /* ─── Modal Base Container ─── */
 interface BaseModalProps {
@@ -50,7 +51,10 @@ const ModalContainer: React.FC<BaseModalProps> = ({ isOpen, onClose, title, chil
 interface ConfirmBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  /** Gets the reason when the booking has no recorded payment. */
+  onConfirm: (unpaidReason?: string) => void;
+  /** Set after the server said that it has no payment on record. */
+  noPaymentRecord?: boolean;
   booking: BookingRecord;
   isLoading: boolean;
 }
@@ -59,9 +63,15 @@ export const ConfirmBookingModal: React.FC<ConfirmBookingModalProps> = ({
   isOpen,
   onClose,
   onConfirm,
+  noPaymentRecord = false,
   booking,
   isLoading,
-}) => (
+}) => {
+  const [reason, setReason] = useState("");
+  useEffect(() => setReason(""), [booking.bookingRef, isOpen]);
+  const unpaid = noPaymentRecord || paymentState(booking) !== "paid";
+
+  return (
   <ModalContainer isOpen={isOpen} onClose={onClose} title="Confirm Booking">
     <div className="space-y-4">
       <div className="flex items-start gap-3 bg-lime-50 border border-lime-200 rounded-xl p-3.5">
@@ -88,6 +98,27 @@ export const ConfirmBookingModal: React.FC<ConfirmBookingModalProps> = ({
         </div>
       </div>
 
+      {unpaid && (
+        <div className="space-y-2">
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            No payment is recorded for this booking. If the guest has paid online, use "Reconcile" on
+            the booking page instead.
+          </div>
+          <label className="block text-xs font-semibold text-slate-700" htmlFor="unpaid-reason">
+            Why are you confirming without payment?
+          </label>
+          <input
+            id="unpaid-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={300}
+            placeholder="For example: paid in cash at the counter"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0c4a5b] focus:outline-none focus:ring-2 focus:ring-[#0c4a5b]/15"
+          />
+        </div>
+      )}
+
       <div className="flex items-center justify-end gap-2.5 pt-2">
         <button
           type="button"
@@ -99,8 +130,8 @@ export const ConfirmBookingModal: React.FC<ConfirmBookingModalProps> = ({
         </button>
         <button
           type="button"
-          onClick={onConfirm}
-          disabled={isLoading}
+          onClick={() => onConfirm(unpaid ? reason.trim() : undefined)}
+          disabled={isLoading || (unpaid && reason.trim().length < 3)}
           className="px-4 py-2 text-xs font-semibold text-white bg-lime-600 hover:bg-lime-700 rounded-lg shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-50"
         >
           {isLoading && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
@@ -110,6 +141,7 @@ export const ConfirmBookingModal: React.FC<ConfirmBookingModalProps> = ({
     </div>
   </ModalContainer>
 );
+};
 
 /* ─── 2. Cancel Booking Modal ─── */
 interface CancelBookingModalProps {

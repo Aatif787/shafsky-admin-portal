@@ -3,7 +3,13 @@
  * Resolves the backend base URL dynamically from environment variables.
  */
 
-const PRODUCTION_API_FALLBACK = "https://shafsky-backend-1.onrender.com";
+// Backends that vercel.json serves under this site's own /api path. The Render
+// address stays listed because an old Vercel setting may still name it; that
+// service is switched off, so it must also go to the live server.
+const SAME_ORIGIN_BACKENDS = [
+  "https://api.shafskyaviation.com",
+  "https://shafsky-backend-1.onrender.com",
+];
 
 function readEnvUrl(...keys: string[]): string | null {
   for (const key of keys) {
@@ -32,11 +38,10 @@ export function getApiBaseUrl(): string {
   ].filter((u): u is string => Boolean(u));
 
   if (import.meta.env.PROD) {
-    // Use same-origin `/api/*` (proxied by vercel.json to Render) whenever
-    // targeting the default Render backend so HttpOnly refresh cookies are
-    // strictly first-party and never blocked by browsers on page refresh.
+    // Use same-origin `/api/*` (proxied by vercel.json to the live server) so the
+    // HttpOnly refresh cookie is first-party and the browser never blocks it.
     const remote = candidates.find((u) => !isLocalDevUrl(u));
-    if (!remote || remote.toLowerCase() === PRODUCTION_API_FALLBACK.toLowerCase()) {
+    if (!remote || SAME_ORIGIN_BACKENDS.includes(remote.toLowerCase())) {
       return "";
     }
     return remote;

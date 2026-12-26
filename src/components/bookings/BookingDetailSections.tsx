@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "./BookingStatusBadge";
+import { getPassengers, passengerCount } from "../../lib/bookingBoard";
+import { formatServiceLabel } from "../../lib/formatBooking";
 import {
   formatOperationalDateTime,
   formatOperationalDate,
@@ -124,7 +126,7 @@ export const OverviewSection: React.FC<{ booking: BookingRecord }> = ({ booking 
         <Field label="Created" value={formatOperationalDateTime(booking.createdAt)} />
         <Field label="Version" value={`v${booking.version}`} mono />
         <Field label="Service Category" value={booking.serviceCategory} />
-        <Field label="Service Type" value={booking.serviceType} />
+        <Field label="Service" value={formatServiceLabel(booking)} />
         <Field
           label="Channel"
           value={booking.metadataJson?.source || booking.metadataJson?.channel || "web"}
@@ -188,15 +190,40 @@ export const EnquirySection: React.FC<{ booking: BookingRecord }> = ({ booking }
    Customer Section
    ═══════════════════════════════════════════ */
 
-export const CustomerSection: React.FC<{ booking: BookingRecord }> = ({ booking }) => (
-  <SectionCard title="Customer" icon={<User className="h-4 w-4 text-sky-600" />}>
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-      <Field label="Passenger Name" value={booking.passengerName} />
-      <Field label="Email" value={booking.passengerEmail} mono />
-      <Field label="Phone" value={booking.passengerPhone} mono />
-    </div>
-  </SectionCard>
-);
+export const CustomerSection: React.FC<{ booking: BookingRecord }> = ({ booking }) => {
+  const people = getPassengers(booking);
+  const missing = passengerCount(booking) - people.length;
+  return (
+    <SectionCard
+      title={`Passengers (${passengerCount(booking)})`}
+      icon={<User className="h-4 w-4 text-sky-600" />}
+    >
+      <ol className="divide-y divide-slate-100">
+        {people.map((p, i) => (
+          <li key={i} className="grid grid-cols-[24px_1fr] gap-x-2 py-2.5 first:pt-0 sm:grid-cols-[24px_1.4fr_1fr_1.4fr]">
+            <span className="text-[13px] tabular-nums text-slate-400">{i + 1}</span>
+            <span className="text-[13px] font-semibold text-slate-900 break-words">
+              {p.name}
+              {p.age && <span className="font-normal text-slate-500"> · age {p.age}</span>}
+              {i === 0 && people.length > 1 && (
+                <span className="font-normal text-slate-500"> · booked by</span>
+              )}
+            </span>
+            <span className="col-start-2 text-xs tabular-nums text-slate-700 sm:col-start-auto">
+              {p.phone && <a href={`tel:${p.phone}`} className="hover:underline">{p.phone}</a>}
+            </span>
+            <span className="col-start-2 text-xs text-slate-700 break-all sm:col-start-auto">{p.email}</span>
+          </li>
+        ))}
+      </ol>
+      {missing > 0 && (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+          {missing} name{missing === 1 ? " is" : "s are"} not given. Ask the guest before the service.
+        </p>
+      )}
+    </SectionCard>
+  );
+};
 
 /* ═══════════════════════════════════════════
    Flight Section
@@ -509,8 +536,12 @@ export const MetadataSection: React.FC<{ booking: BookingRecord }> = ({ booking 
   if (entries.length === 0) return null;
 
   return (
-    <SectionCard title="Metadata" icon={<Info className="h-4 w-4 text-slate-500" />}>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <details className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-medium text-slate-600 hover:text-slate-900">
+        <Info className="h-4 w-4 text-slate-500" />
+        Technical data
+      </summary>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 border-t border-slate-200 p-5">
         {entries.map(([key, val]) => (
           <div key={key} className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -522,6 +553,6 @@ export const MetadataSection: React.FC<{ booking: BookingRecord }> = ({ booking 
           </div>
         ))}
       </div>
-    </SectionCard>
+    </details>
   );
 };

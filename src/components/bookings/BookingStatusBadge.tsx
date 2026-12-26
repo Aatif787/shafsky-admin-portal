@@ -23,6 +23,13 @@ const STATUS_STYLES: Record<
     border: "border-amber-200",
     label: "Pending",
   },
+  PENDING_VERIFICATION: {
+    bg: "bg-orange-50",
+    text: "text-orange-800",
+    dot: "bg-orange-500",
+    border: "border-orange-200",
+    label: "Flight check",
+  },
   ASSIGNED: {
     bg: "bg-sky-50",
     text: "text-sky-800",

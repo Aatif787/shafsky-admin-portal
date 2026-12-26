@@ -11,8 +11,8 @@ interface HeaderProps {
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   "/": {
-    title: "Executive Overview",
-    subtitle: "Today's flights, pending actions, and live activity",
+    title: "Overview",
+    subtitle: "What the team has to do today",
   },
   "/bookings/bin": {
     title: "Recycle Bin",
@@ -20,7 +20,7 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   },
   "/bookings": {
     title: "Bookings",
-    subtitle: "Manage customer reservations, confirmations, and test records",
+    subtitle: "Confirmed, unpaid and other services, each in its own list",
   },
   "/charter": {
     title: "Charter Desk",
@@ -131,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
               searchInputRef.current?.blur();
             }
           }}
-          placeholder="Jump to booking, passenger, phone, or flight..."
+          placeholder="Find a passenger, phone, booking or flight"
           className="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
         />
         <kbd

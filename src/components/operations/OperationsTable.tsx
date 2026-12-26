@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { OperationsQueueItem } from "../../types/operations";
 import { OperationsStatusBadge } from "./OperationsStatusBadge";
 import { deriveOperationsPriority } from "../../api/operations";
 import { formatOperationalDate } from "../../lib/dateUtils";
+import { useBookingBoard } from "../../context/BookingBoardContext";
+import { PassengerNames } from "../bookings/PassengerNames";
 
 interface OperationsTableProps {
   items: OperationsQueueItem[];
@@ -12,6 +14,9 @@ interface OperationsTableProps {
 
 export const OperationsTable: React.FC<OperationsTableProps> = ({ items, isLoading }) => {
   const navigate = useNavigate();
+  // The operations queue holds only the lead passenger; the booking has every name.
+  const { bookings } = useBookingBoard();
+  const byRef = useMemo(() => new Map(bookings.map((b) => [b.bookingRef, b])), [bookings]);
 
   return (
     <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-xs">
@@ -49,6 +54,7 @@ export const OperationsTable: React.FC<OperationsTableProps> = ({ items, isLoadi
             ) : (
               items.map((item) => {
                 const priority = deriveOperationsPriority(item);
+                const booking = byRef.get(item.booking_reference);
                 const servicesStr =
                   item.selected_services
                     ?.map((s) => (typeof s === "string" ? s : s?.name || s?.service || "Service"))
@@ -75,7 +81,16 @@ export const OperationsTable: React.FC<OperationsTableProps> = ({ items, isLoadi
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800 group-hover:text-lime-700 transition-colors">
                       {item.booking_reference}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-slate-900">{item.customer_name}</td>
+                    <td className="px-4 py-3">
+                      {booking ? (
+                        <PassengerNames booking={booking} />
+                      ) : (
+                        <span className="font-semibold text-slate-900">
+                          {item.customer_name}
+                          {item.guest_count > 1 && ` + ${item.guest_count - 1}`}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-mono text-slate-700 font-medium">{item.flight_number || "—"}</td>
                     <td className="px-4 py-3 font-mono font-semibold text-slate-900">{item.airport_code}</td>
                     <td className="px-4 py-3 text-slate-600">{item.journey_type || "—"}</td>

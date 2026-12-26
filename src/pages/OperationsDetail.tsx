@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useBookingBoard } from "../context/BookingBoardContext";
+import { PassengerNames } from "../components/bookings/PassengerNames";
 import {
   ArrowLeft,
   RefreshCw,
@@ -61,6 +63,8 @@ const WORKFLOW_STEPS: { value: OperationsWorkflowStatus; label: string }[] = [
 
 export const OperationsDetail: React.FC = () => {
   const { bookingRef } = useParams<{ bookingRef: string }>();
+  const { bookings } = useBookingBoard();
+  const booking = bookings.find((b) => b.bookingRef === bookingRef);
   const navigate = useNavigate();
 
   const [item, setItem] = useState<OperationsQueueItem | null>(null);
@@ -461,7 +465,10 @@ export const OperationsDetail: React.FC = () => {
             </div>
 
             <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <Field label="Passenger Name" value={item.customer_name} />
+              <Field
+                label={item.guest_count > 1 ? `Passengers (${item.guest_count})` : "Passenger Name"}
+                value={booking ? <PassengerNames booking={booking} max={10} /> : item.customer_name}
+              />
               <Field
                 label="Phone (WhatsApp)"
                 value={
