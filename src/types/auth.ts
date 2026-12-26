@@ -1,3 +1,5 @@
+import type { Permission } from "../auth/access";
+
 export type Role =
   | "SUPER_ADMIN"
   | "ADMIN"
@@ -12,12 +14,27 @@ export type Role =
   | "CUSTOMER"
   | string;
 
+export interface StaffAccess {
+  pages: string[];
+  /** null: bookings of every service. */
+  services: string[] | null;
+}
+
+export interface MyAccess {
+  name: string | null;
+  job: string | null;
+  access: StaffAccess | null;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
   role: Role;
   fullName?: string;
   isVerified?: boolean;
+  job?: string | null;
+  /** null or missing: everything the role allows. */
+  access?: StaffAccess | null;
 }
 
 export interface AuthResponseData {
@@ -48,5 +65,7 @@ export interface AuthContextType extends AuthState {
     password: string
   ) => Promise<{ success: boolean; error?: string; role?: string }>;
   logout: () => Promise<void>;
+  can: (permission: Permission) => boolean;
+  setAccess: (mine: MyAccess) => void;
   refreshSession: () => Promise<boolean>;
 }

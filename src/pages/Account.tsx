@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 import { changePassword, checkOldPassword } from "../api/auth";
-import { StaffPasswords } from "../components/account/StaffPasswords";
+import { Link } from "react-router-dom";
 import {
   PASSWORD_MIN_LENGTH as MIN_LENGTH,
   PasswordField,
@@ -117,7 +117,13 @@ export const Account: React.FC = () => {
         )}
       </form>
 
-      <StaffPasswords />
+      <p className="text-[13px] text-slate-600">
+        Passwords of other people are on the{" "}
+        <Link to="/team" className="font-semibold text-[#0c4a5b] hover:underline">
+          Staff
+        </Link>{" "}
+        page.
+      </p>
     </div>
   );
 };

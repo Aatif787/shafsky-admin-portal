@@ -76,7 +76,9 @@ export function formatOperationalTime(isoString?: string | null): string {
  * Example: "₹1,380,488"
  */
 export function formatCurrencyINR(amount?: number | null): string {
-  if (amount === undefined || amount === null || isNaN(amount)) return "₹0";
+  // The server sends no amount to staff who may not see money.
+  if (amount === undefined || amount === null) return "Not shown";
+  if (isNaN(amount)) return "₹0";
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",

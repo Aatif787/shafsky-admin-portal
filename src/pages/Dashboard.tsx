@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, RefreshCw } from "lucide-react";
-import { fetchDashboardData } from "../api/dashboard";
-import type { DashboardData } from "../types/dashboard";
+import { fetchAuditLogs, fetchIncomeToday } from "../api/dashboard";
+import type { AuditLogRecord } from "../types/dashboard";
+import { useAuth } from "../auth/useAuth";
 import { RecentActivity } from "../components/dashboard/RecentActivity";
 import { BoardList } from "../components/bookings/BoardList";
 import { useBookingBoard } from "../context/BookingBoardContext";
@@ -23,12 +24,20 @@ const SHORT = 5;
 export const Dashboard: React.FC = () => {
   const board = useBookingBoard();
   const actions = useBookingActions();
-  const [extra, setExtra] = useState<DashboardData | null>(null);
+  const { can, user } = useAuth();
+  const seesMoney = can("money");
+  const seesLog = !user?.access;
+  const [income, setIncome] = useState<number | null>(null);
+  const [logs, setLogs] = useState<AuditLogRecord[]>([]);
 
   const loadExtra = useCallback(async () => {
-    const res = await fetchDashboardData();
-    if (res.data) setExtra(res.data);
-  }, []);
+    const [today, recent] = await Promise.all([
+      seesMoney ? fetchIncomeToday() : null,
+      seesLog ? fetchAuditLogs() : [],
+    ]);
+    setIncome(today);
+    setLogs(recent);
+  }, [seesMoney, seesLog]);
 
   useEffect(() => {
     loadExtra();
@@ -71,7 +80,7 @@ export const Dashboard: React.FC = () => {
     {
       label: "Unpaid, date ahead",
       value: unpaid.length,
-      note: unpaid.length ? `${formatCurrencyINR(unpaidValue)} not received` : "Nothing to follow up",
+      note: !unpaid.length ? "Nothing to follow up" : seesMoney ? `${formatCurrencyINR(unpaidValue)} not received` : "Follow up",
       to: "/bookings?view=unpaid",
     },
     {
@@ -125,7 +134,7 @@ export const Dashboard: React.FC = () => {
           <p className="text-xl font-semibold tracking-tight text-slate-900">{date}</p>
           <p className="mt-0.5 text-[13px] text-slate-500">
             {board.lastUpdated ? formatRelativeSync(board.lastUpdated) : "Loading bookings…"}
-            {extra && ` · ${formatCurrencyINR(extra.metrics.dailyRevenueINR)} received today`}
+            {income !== null && ` · ${formatCurrencyINR(income)} received today`}
           </p>
         </div>
         <button
@@ -187,13 +196,13 @@ export const Dashboard: React.FC = () => {
         </>
       )}
 
-      {extra && extra.auditLogs.length > 0 && (
+      {logs.length > 0 && (
         <details className="group">
           <summary className="cursor-pointer text-[13px] font-medium text-slate-600 hover:text-slate-900">
             Recent portal activity
           </summary>
           <div className="mt-3">
-            <RecentActivity logs={extra.auditLogs} isLoading={false} />
+            <RecentActivity logs={logs} isLoading={false} />
           </div>
         </details>
       )}

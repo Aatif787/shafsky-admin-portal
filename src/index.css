@@ -104,3 +104,10 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.7);
 }
+
+.admin-shell[data-theme="dark"] main .text-\[\#0c4a5b\] {
+  color: #7cc4d6;
+}
+.admin-shell[data-theme="dark"] main .bg-white .text-rose-700 {
+  color: #fda4af;
+}

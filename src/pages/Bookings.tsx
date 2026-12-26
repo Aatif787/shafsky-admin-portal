@@ -348,14 +348,16 @@ export const Bookings: React.FC = () => {
           >
             {allSelected ? "Select none" : `Select all ${visible.length} shown`}
           </button>
-          <button
-            type="button"
-            disabled={actions.busy}
-            onClick={() => runBulk((refs) => actions.setTest(refs, !board.showTest))}
-            className="rounded-lg px-3 py-1.5 font-medium hover:bg-white/10 disabled:opacity-50"
-          >
-            {board.showTest ? "Move to live" : "Mark as test"}
-          </button>
+          {actions.canEdit && (
+            <button
+              type="button"
+              disabled={actions.busy}
+              onClick={() => runBulk((refs) => actions.setTest(refs, !board.showTest))}
+              className="rounded-lg px-3 py-1.5 font-medium hover:bg-white/10 disabled:opacity-50"
+            >
+              {board.showTest ? "Move to live" : "Mark as test"}
+            </button>
+          )}
           {actions.canRecycle && (
             <button
               type="button"
@@ -406,7 +408,7 @@ export const Bookings: React.FC = () => {
                   bookings={s.bookings}
                   onOpen={actions.open}
                   paidTwins={board.paidTwins}
-                  selected={selected}
+                  selected={actions.canEdit || actions.canRecycle ? selected : undefined}
                   onToggle={toggle}
                 />
               </section>

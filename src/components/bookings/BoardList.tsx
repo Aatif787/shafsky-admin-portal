@@ -43,7 +43,9 @@ const flightOf = (b: BookingRecord) => {
 };
 
 const amountOf = (b: BookingRecord) =>
-  Number(b.totalAmount) > 0
+  b.totalAmount === null
+    ? ""
+    : Number(b.totalAmount) > 0
     ? formatCurrencyINR(b.totalAmount)
     : paymentState(b) === "quote"
       ? "Price not sent"

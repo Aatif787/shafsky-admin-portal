@@ -159,7 +159,7 @@ export const EnquirySection: React.FC<{ booking: BookingRecord }> = ({ booking }
         <Field label="Service" value={booking.serviceType} />
         <Field label="Route / Locations" value={enquiryRouteLabel(booking)} />
         <Field label="Requested date" value={serviceDate} />
-        <Field label="Quoted amount" value={formatCurrencyINR(Number(booking.totalAmount || 0))} />
+        <Field label="Quoted amount" value={formatCurrencyINR(booking.totalAmount)} />
         <Field label="Currency" value={booking.currency || "INR"} />
       </div>
       {Object.keys(details).length > 0 && (

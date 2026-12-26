@@ -51,13 +51,15 @@ import {
 } from "../lib/bookingBoard";
 import { isQuoteEnquiry, enquiryRouteLabel, enquiryServiceDate } from "../lib/bookingEnquiry";
 import { useAuth } from "../auth/useAuth";
+import { RecordHistory } from "../components/staff/ActivityList";
 
 export const BookingDetail: React.FC = () => {
   const { bookingRef } = useParams<{ bookingRef: string }>();
   const navigate = useNavigate();
-  const { role } = useAuth();
+  const { can } = useAuth();
   const { refresh: refreshBoard, viewOf, paidTwins } = useBookingBoard();
-  const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
+  const canRecycle = can("bin");
+  const canEdit = can("bookings_edit");
 
   const [booking, setBooking] = useState<BookingRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -397,22 +399,25 @@ export const BookingDetail: React.FC = () => {
           <ServiceSection booking={booking} />
           <NotificationsSection
             booking={booking}
-            onRetryNotifications={handleRetryNotifications}
+            onRetryNotifications={canEdit ? handleRetryNotifications : undefined}
             isRetrying={isRetryingNotices}
           />
           <NotesSection booking={booking} />
           <MetadataSection booking={booking} />
+          {can("super") && <RecordHistory target={booking.bookingRef} version={booking.version} />}
         </div>
 
         <div className="lg:col-span-3 space-y-5">
-          <FlightCheck
-            booking={booking}
-            onDone={async () => {
-              await loadDetail(true);
-              refreshBoard();
-            }}
-          />
-          {quoteOnly ? (
+          {canEdit && (
+            <FlightCheck
+              booking={booking}
+              onDone={async () => {
+                await loadDetail(true);
+                refreshBoard();
+              }}
+            />
+          )}
+          {!can("money") ? null : quoteOnly ? (
             <FinancialSection booking={booking} />
           ) : (
             <PaymentOperationsSection
@@ -444,6 +449,7 @@ export const BookingDetail: React.FC = () => {
               setShowRecycleModal(true);
             }}
             canRecycle={canRecycle}
+            canEdit={canEdit}
             isLoading={actionLoading}
           />
         </div>

@@ -1,9 +1,25 @@
 import React from "react";
 import { useAuth } from "../auth/useAuth";
+import { Link } from "react-router-dom";
+import { homePath } from "../auth/access";
 import { ShieldAlert, LogOut } from "lucide-react";
 
-export const AccessDenied: React.FC = () => {
+export const AccessDenied: React.FC<{ inside?: boolean }> = ({ inside }) => {
   const { user, role, logout } = useAuth();
+  const home = homePath(user);
+
+  // Signed in, menu still on screen: one page is closed, not the portal.
+  if (inside && home !== "/access-denied") {
+    return (
+      <div className="mx-auto max-w-md py-20 text-center">
+        <h2 className="text-lg font-semibold text-slate-900">This page is not part of your access</h2>
+        <p className="mt-2 text-[13px] text-slate-600">Ask the super admin if you need it for your work.</p>
+        <Link to={home} className="mt-5 inline-block text-[13px] font-semibold text-[#0c4a5b] hover:underline">
+          Go to your start page
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">

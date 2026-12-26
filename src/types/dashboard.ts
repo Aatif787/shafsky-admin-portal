@@ -35,7 +35,7 @@ export interface BookingRecord {
     channel?: string;
     [key: string]: any;
   };
-  totalAmount: number;
+  totalAmount: number | null;
   currency: string;
   status: "CONFIRMED" | "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | string;
   version: number;

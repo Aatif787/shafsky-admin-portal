@@ -11,6 +11,7 @@ interface BookingActionBarProps {
   onOpenAdvance: (targetStatus: BookingStatusType) => void;
   onOpenRecycle?: () => void;
   canRecycle?: boolean;
+  canEdit?: boolean;
   isLoading: boolean;
 }
 
@@ -22,10 +23,13 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
   onOpenAdvance,
   onOpenRecycle,
   canRecycle = false,
+  canEdit = true,
   isLoading,
 }) => {
   const status = (booking.status || "").toUpperCase();
   const isTerminal = status === "COMPLETED" || status === "CANCELLED" || status === "REJECTED";
+
+  if (!canEdit && !canRecycle) return null;
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs">
@@ -46,7 +50,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
         )}
       </div>
       <div className="flex flex-col gap-2">
-        {["PENDING", "DRAFT", "PENDING_VERIFICATION"].includes(status) && (
+        {canEdit && ["PENDING", "DRAFT", "PENDING_VERIFICATION"].includes(status) && (
           <button
             type="button"
             onClick={onOpenConfirm}
@@ -57,7 +61,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
             {quoteOnly ? "Accept Enquiry" : "Confirm Booking"}
           </button>
         )}
-        {status === "CONFIRMED" && !quoteOnly && (
+        {canEdit && status === "CONFIRMED" && !quoteOnly && (
           <button
             type="button"
             onClick={() => onOpenAdvance("ASSIGNED")}
@@ -68,7 +72,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
             Mark Assigned
           </button>
         )}
-        {(status === "CONFIRMED" || status === "ASSIGNED") && (
+        {canEdit && (status === "CONFIRMED" || status === "ASSIGNED") && (
           <button
             type="button"
             onClick={() => onOpenAdvance("IN_PROGRESS")}
@@ -79,7 +83,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
             {quoteOnly ? "Start Fulfilment" : "Start Service"}
           </button>
         )}
-        {status === "IN_PROGRESS" && (
+        {canEdit && status === "IN_PROGRESS" && (
           <button
             type="button"
             onClick={() => onOpenAdvance("COMPLETED")}
@@ -90,7 +94,7 @@ export const BookingActionBar: React.FC<BookingActionBarProps> = ({
             Complete Service
           </button>
         )}
-        {!isTerminal && (
+        {canEdit && !isTerminal && (
           <button
             type="button"
             onClick={onOpenCancel}

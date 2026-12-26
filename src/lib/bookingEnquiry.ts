@@ -10,6 +10,7 @@ export function isQuoteEnquiry(booking: BookingRecord | null | undefined): boole
   if (meta.enquiry === true || meta.quote_only === true) return true;
   const selected = booking.selectedServices || {};
   if (selected.enquiry === true) return true;
+  if (booking.totalAmount === null) return false; // hidden from this person, not zero
   const amount = Number(booking.totalAmount ?? 0);
   const cat = (booking.serviceCategory || "").toLowerCase();
   const airportLike =

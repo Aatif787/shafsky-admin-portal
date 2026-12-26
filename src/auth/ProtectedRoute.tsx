@@ -2,19 +2,21 @@ import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./useAuth";
 import { AccessDenied } from "../pages/AccessDenied";
-import { STAFF_OR_ADMIN_ROLES } from "./roles";
+import type { Permission } from "./access";
+import { isStaffOrAdminRole } from "./roles";
 import { Loader2 } from "lucide-react";
 
 interface ProtectedRouteProps {
   children?: React.ReactNode;
-  allowedRoles?: string[];
+  /** Without it, any staff member may open the page. */
+  need?: Permission;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
-  allowedRoles = [...STAFF_OR_ADMIN_ROLES],
+  need,
 }) => {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, can } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -40,11 +42,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  const currentRole = (user.role || "").toUpperCase();
-  const isAuthorized = allowedRoles.map((r) => r.toUpperCase()).includes(currentRole);
+  const isAuthorized = need ? can(need) : isStaffOrAdminRole(user.role);
 
   if (!isAuthorized) {
-    return <AccessDenied />;
+    return <AccessDenied inside={Boolean(need)} />;
   }
 
   return <>{children}</>;

@@ -51,13 +51,17 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Your sign-in and password",
   },
   "/team": {
-    title: "Team & Roles",
-    subtitle: "Manage portal staff access and permissions",
+    title: "Staff",
+    subtitle: "Who can sign in, what they can open, and who is online",
+  },
+  "/activity": {
+    title: "Activity",
+    subtitle: "Who did what, and when",
   },
 };
 
 export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleTheme }) => {
-  const { user, logout, role } = useAuth();
+  const { user, logout, role, can } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -112,7 +116,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
         </div>
       </div>
 
-      <form
+      {can("bookings") && <form
         className="hidden md:flex items-center gap-2 rounded-xl border px-3 py-1.5 flex-1 max-w-md transition-colors focus-within:ring-2 focus-within:ring-[#0c4a5b]/20"
         style={{
           backgroundColor: "var(--portal-surface-2)",
@@ -144,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
         >
           Ctrl K
         </kbd>
-      </form>
+      </form>}
 
       <div className="flex items-center gap-2.5">
         <button
@@ -178,7 +182,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, theme, onToggleThem
             className="text-[10px] leading-tight font-semibold uppercase tracking-wider"
             style={{ color: "var(--portal-muted)" }}
           >
-            {(role || "ADMIN").replace(/_/g, " ")}
+            {user?.job || (role || "ADMIN").replace(/_/g, " ")}
           </div>
         </div>
 

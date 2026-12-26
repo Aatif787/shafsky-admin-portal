@@ -22,9 +22,10 @@ import { ActionToast, type ToastPayload } from "../components/ui/ActionToast";
 const count = (n: number) => `${n} booking${n === 1 ? "" : "s"}`;
 
 export function useBookingActions() {
-  const { role } = useAuth();
+  const { can } = useAuth();
   const { bookings, refresh } = useBookingBoard();
-  const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
+  const canRecycle = can("bin");
+  const canEdit = can("bookings_edit");
 
   const [opened, setOpened] = useState<BookingRecord | null>(null);
   const [confirming, setConfirming] = useState<BookingRecord | null>(null);
@@ -119,9 +120,9 @@ export function useBookingActions() {
         onClose={() => setOpened(null)}
         canRecycle={canRecycle}
         busy={busy}
-        onChanged={refresh}
-        onQuickConfirm={setConfirming}
-        onToggleTestFlag={(b) => setTest([b.bookingRef], !isBookingTestRecord(b))}
+        onChanged={canEdit ? refresh : undefined}
+        onQuickConfirm={canEdit ? setConfirming : undefined}
+        onToggleTestFlag={canEdit ? (b) => setTest([b.bookingRef], !isBookingTestRecord(b)) : undefined}
         onRecycle={setRecycling}
       />
       {confirming && (
@@ -147,5 +148,5 @@ export function useBookingActions() {
     </>
   );
 
-  return { open: setOpened, setTest, recycle, busy, canRecycle, layer };
+  return { open: setOpened, setTest, recycle, busy, canRecycle, canEdit, layer };
 }

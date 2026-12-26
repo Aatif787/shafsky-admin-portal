@@ -1,11 +1,6 @@
 import React from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
-import {
-  ADMIN_ROLES,
-  RECYCLE_ADMIN_ROLES,
-  STAFF_OR_ADMIN_ROLES,
-} from "./auth/roles";
 import { AdminLayout } from "./components/layout/AdminLayout";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
@@ -20,13 +15,19 @@ import { AirportServices } from "./pages/AirportServices";
 import { ContactSettings } from "./pages/ContactSettings";
 import { WhatsAppNotificationSettings } from "./pages/WhatsAppNotificationSettings";
 import { Account } from "./pages/Account";
+import { Activity } from "./pages/Activity";
+import { Staff } from "./pages/Staff";
+import { useAuth } from "./auth/useAuth";
+import { homePath } from "./auth/access";
 import { ComingSoon } from "./pages/ComingSoon";
 import { AccessDenied } from "./pages/AccessDenied";
 import { NotFound } from "./pages/NotFound";
 
-const adminRoles = [...ADMIN_ROLES];
-const staffRoles = [...STAFF_OR_ADMIN_ROLES];
-const recycleRoles = [...RECYCLE_ADMIN_ROLES];
+/** Someone without bookings starts on the first page they may open. */
+const Start: React.FC = () => {
+  const { can, user } = useAuth();
+  return can("bookings") ? <Dashboard /> : <Navigate to={homePath(user)} replace />;
+};
 
 export const App: React.FC = () => {
   return (
@@ -42,24 +43,19 @@ export const App: React.FC = () => {
 
         <Route
           element={
-            <ProtectedRoute allowedRoles={staffRoles}>
+            <ProtectedRoute>
               <AdminLayout />
             </ProtectedRoute>
           }
         >
           {/* Admin desk — bookings, charter, pricing, overview */}
           <Route
-            path="/"
-            element={
-              <ProtectedRoute allowedRoles={adminRoles}>
-                <Dashboard />
-              </ProtectedRoute>
-            }
+            path="/" element={<Start />}
           />
           <Route
             path="/bookings"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="bookings">
                 <Bookings />
               </ProtectedRoute>
             }
@@ -67,7 +63,7 @@ export const App: React.FC = () => {
           <Route
             path="/bookings/bin"
             element={
-              <ProtectedRoute allowedRoles={recycleRoles}>
+              <ProtectedRoute need="bin">
                 <BookingBin />
               </ProtectedRoute>
             }
@@ -75,7 +71,7 @@ export const App: React.FC = () => {
           <Route
             path="/bookings/:bookingRef"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="bookings">
                 <BookingDetail />
               </ProtectedRoute>
             }
@@ -83,7 +79,7 @@ export const App: React.FC = () => {
           <Route
             path="/charter"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="charter">
                 <CharterDesk />
               </ProtectedRoute>
             }
@@ -91,7 +87,7 @@ export const App: React.FC = () => {
           <Route
             path="/charter/:id"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="charter">
                 <CharterDetail />
               </ProtectedRoute>
             }
@@ -99,7 +95,7 @@ export const App: React.FC = () => {
           <Route
             path="/pricing"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="pricing">
                 <AirportServices />
               </ProtectedRoute>
             }
@@ -107,7 +103,7 @@ export const App: React.FC = () => {
           <Route
             path="/contact-settings"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="contacts">
                 <ContactSettings />
               </ProtectedRoute>
             }
@@ -115,7 +111,7 @@ export const App: React.FC = () => {
           <Route
             path="/whatsapp-notifications"
             element={
-              <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+              <ProtectedRoute need="super">
                 <WhatsAppNotificationSettings />
               </ProtectedRoute>
             }
@@ -123,7 +119,7 @@ export const App: React.FC = () => {
           <Route
             path="/payments"
             element={
-              <ProtectedRoute allowedRoles={adminRoles}>
+              <ProtectedRoute need="money">
                 <ComingSoon moduleName="Payment Ledger" phaseNumber="Phase 21" />
               </ProtectedRoute>
             }
@@ -133,7 +129,7 @@ export const App: React.FC = () => {
           <Route
             path="/operations"
             element={
-              <ProtectedRoute allowedRoles={staffRoles}>
+              <ProtectedRoute need="operations">
                 <Operations />
               </ProtectedRoute>
             }
@@ -141,7 +137,7 @@ export const App: React.FC = () => {
           <Route
             path="/operations/:bookingRef"
             element={
-              <ProtectedRoute allowedRoles={staffRoles}>
+              <ProtectedRoute need="operations">
                 <OperationsDetail />
               </ProtectedRoute>
             }
@@ -150,7 +146,7 @@ export const App: React.FC = () => {
           <Route
             path="/account"
             element={
-              <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+              <ProtectedRoute need="super">
                 <Account />
               </ProtectedRoute>
             }
@@ -159,8 +155,17 @@ export const App: React.FC = () => {
           <Route
             path="/team"
             element={
-              <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
-                <ComingSoon moduleName="Team & Roles" phaseNumber="Phase 22" />
+              <ProtectedRoute need="super">
+                <Staff />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/activity"
+            element={
+              <ProtectedRoute need="super">
+                <Activity />
               </ProtectedRoute>
             }
           />

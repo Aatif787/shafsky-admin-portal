@@ -5,14 +5,15 @@ import { Header } from "./Header";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { buildApiUrl, isNgrokBackend } from "../../api/config";
 import { useAuth } from "../../auth/useAuth";
-import { isAdminRole } from "../../auth/roles";
+import { useHeartbeat } from "../../hooks/useHeartbeat";
 import { BookingBoardProvider } from "../../context/BookingBoardContext";
 
 const THEME_KEY = "shafsky_admin_portal_theme";
 
 export const AdminLayout: React.FC = () => {
   const location = useLocation();
-  const { role } = useAuth();
+  const { can } = useAuth();
+  useHeartbeat();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendLive, setBackendLive] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -60,7 +61,7 @@ export const AdminLayout: React.FC = () => {
   }, []);
 
   return (
-    <BookingBoardProvider enabled={isAdminRole(role)}>
+    <BookingBoardProvider enabled={can("bookings")}>
     <div className="admin-shell min-h-screen flex" data-theme={theme}>
       <Sidebar
         isOpen={sidebarOpen}

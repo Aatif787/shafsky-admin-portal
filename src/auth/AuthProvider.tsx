@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect, useCallback } from "react";
-import type { AuthContextType, AuthState, AuthUser } from "../types/auth";
-import { loginApi, logoutApi, restoreSessionApi } from "../api/auth";
+import type { AuthContextType, AuthState, AuthUser, MyAccess } from "../types/auth";
+import { applyAccess, loginApi, logoutApi, restoreSessionApi } from "../api/auth";
+import { can as userCan } from "./access";
 import {
   executeSingleFlightRefresh,
   registerSessionExpiredCallback,
@@ -11,6 +12,7 @@ import {
   getAccessToken,
   getCachedUser,
   isAccessTokenExpiringSoon,
+  setCachedUser,
 } from "./tokenStore";
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -229,6 +231,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   };
 
+  // Called by the heartbeat, so a change made by the super admin shows without signing in again.
+  const setAccess = useCallback((mine: MyAccess) => {
+    setState((prev) => {
+      if (!prev.user) return prev;
+      const user = applyAccess(prev.user, mine);
+      if (JSON.stringify(user) === JSON.stringify(prev.user)) return prev;
+      setCachedUser(user);
+      return { ...prev, user };
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -236,6 +249,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         logout,
         refreshSession,
+        can: (permission) => userCan(state.user, permission),
+        setAccess,
       }}
     >
       {children}

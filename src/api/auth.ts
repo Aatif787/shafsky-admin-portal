@@ -8,7 +8,7 @@ import {
   clearAccessToken,
   isAccessTokenExpiringSoon,
 } from "../auth/tokenStore";
-import type { ApiResponse, AuthResponseData, AuthUser } from "../types/auth";
+import type { ApiResponse, AuthResponseData, AuthUser, MyAccess } from "../types/auth";
 
 export interface LoginResult {
   success: boolean;
@@ -28,6 +28,25 @@ function normalizeUser(raw: any): AuthUser {
       (user.email ? user.email.split("@")[0].toUpperCase() : "OPERATOR"),
     isVerified: user.isVerified ?? user.is_verified ?? true,
   };
+}
+
+export function applyAccess(user: AuthUser, mine: MyAccess): AuthUser {
+  return { ...user, fullName: mine.name || user.fullName, job: mine.job, access: mine.access };
+}
+
+/** Adds what this person may open. If the server cannot say, keep what was known before. */
+async function withAccess(user: AuthUser, before?: AuthUser | null): Promise<AuthUser> {
+  const { data } = await apiFetch<MyAccess>("/api/admin/me");
+  if (data) return applyAccess(user, data);
+  return before && before.id === user.id ? { ...user, job: before.job, access: before.access } : user;
+}
+
+export async function sendHeartbeat(page: string, idleSeconds: number): Promise<MyAccess | null> {
+  const { data } = await apiFetch<MyAccess>("/api/admin/me/heartbeat", {
+    method: "POST",
+    body: JSON.stringify({ page: page.slice(0, 120), idle_seconds: Math.min(idleSeconds, 86400) }),
+  });
+  return data;
 }
 
 /**
@@ -76,8 +95,8 @@ export async function loginApi(email: string, password: string): Promise<LoginRe
       };
     }
 
-    const user = normalizeUser(rawUser);
     setAccessToken(token);
+    const user = await withAccess(normalizeUser(rawUser));
     setCachedUser(user);
 
     return {
@@ -120,7 +139,7 @@ export async function restoreSessionApi(): Promise<AuthUser | null> {
   // Validate token and load fresh user profile
   const { data, error, status } = await apiFetch<any>("/api/auth/me");
   if (data && !error) {
-    const user = normalizeUser(data);
+    const user = await withAccess(normalizeUser(data), cachedUser);
     setCachedUser(user);
     return user;
   }

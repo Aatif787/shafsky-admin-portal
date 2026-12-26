@@ -191,7 +191,7 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
             <span>{isRefreshing ? "Syncing..." : "Sync"}</span>
           </button>
 
-          {isConfirmed && (
+          {isConfirmed && onRetryNotifications && (
             <button
               type="button"
               onClick={handleRetry}

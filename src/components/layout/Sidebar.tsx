@@ -9,6 +9,8 @@ import {
   XCircle,
   KeyRound,
   Copy,
+  History,
+  Users,
   Plane,
   CreditCard,
   Radio,
@@ -20,7 +22,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../../auth/useAuth";
-import { isAdminRole, isStaffOrAdminRole, isSuperAdminRole } from "../../auth/roles";
 import { useBookingBoard } from "../../context/BookingBoardContext";
 import { BOARD_VIEWS, parseBoardView, type BoardView } from "../../lib/bookingBoard";
 
@@ -42,35 +43,41 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }) => {
   const location = useLocation();
-  const { role } = useAuth();
+  const { can } = useAuth();
   const { counts, isLoading } = useBookingBoard();
-  const admin = isAdminRole(role);
-  const staff = isStaffOrAdminRole(role);
-  const superAdmin = isSuperAdminRole(role);
-  const canManageBin = role === "ADMIN" || role === "SUPER_ADMIN";
+  const superAdmin = can("super");
 
   const navGroups = [
     {
       title: "Desks",
       items: [
-        ...(staff ? [{ name: "Live Operations", path: "/operations", icon: Radio }] : []),
-        ...(admin ? [{ name: "Charter Desk", path: "/charter", icon: Plane }] : []),
+        ...(can("operations") ? [{ name: "Live Operations", path: "/operations", icon: Radio }] : []),
+        ...(can("charter") ? [{ name: "Charter Desk", path: "/charter", icon: Plane }] : []),
       ],
     },
     {
       title: "Website and WhatsApp",
       items: [
-        ...(admin ? [{ name: "Services & Pricing", path: "/pricing", icon: Coins }] : []),
-        ...(admin ? [{ name: "Website Contacts", path: "/contact-settings", icon: PhoneCall }] : []),
+        ...(can("pricing") ? [{ name: "Services & Pricing", path: "/pricing", icon: Coins }] : []),
+        ...(can("contacts") ? [{ name: "Website Contacts", path: "/contact-settings", icon: PhoneCall }] : []),
         ...(superAdmin
           ? [{ name: "WhatsApp Routing", path: "/whatsapp-notifications", icon: MessageCircle }]
           : []),
       ],
     },
     {
+      title: "Team",
+      items: superAdmin
+        ? [
+            { name: "Staff", path: "/team", icon: Users },
+            { name: "Activity", path: "/activity", icon: History },
+          ]
+        : [],
+    },
+    {
       title: superAdmin ? "Records and account" : "Records",
       items: [
-        ...(canManageBin ? [{ name: "Recycle Bin", path: "/bookings/bin", icon: Trash2 }] : []),
+        ...(can("bin") ? [{ name: "Recycle Bin", path: "/bookings/bin", icon: Trash2 }] : []),
         ...(superAdmin ? [{ name: "Account", path: "/account", icon: KeyRound }] : []),
       ],
     },
@@ -131,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-5" aria-label="Admin navigation">
-          {admin && (
+          {can("bookings") && (
             <div className="space-y-1">
               <NavLink to="/" end onClick={onClose} className={({ isActive }) => linkClass(isActive)}>
                 <LayoutDashboard className="h-4 w-4 shrink-0 opacity-70" />
