@@ -181,7 +181,7 @@ export const PaymentLinks: React.FC = () => {
   const [data, setData] = useState<PaymentLinkList | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(params.get("new") === "1");
   const [madeId, setMadeId] = useState<string | null>(null);
   const run = useRef(0);
 

@@ -11,7 +11,7 @@ import {
 import type { BookingRecord } from "../../types/dashboard";
 import { formatCurrencyINR } from "../../lib/dateUtils";
 import { formatServiceDay, formatServiceTime, serviceAirport } from "../../lib/bookingBoard";
-import { formatServiceLabel } from "../../lib/formatBooking";
+import { bookedServices, formatServiceLabel } from "../../lib/formatBooking";
 import { Problem, primaryButton, quietButton } from "../staff/parts";
 import { ShareLink } from "./ShareLink";
 
@@ -21,7 +21,7 @@ export function bookingMessage(booking: BookingRecord, amount: number): string {
     `Hello ${booking.passengerName},`,
     "",
     `Your Shafsky Aviation booking ${booking.bookingRef}`,
-    [formatServiceLabel(booking), serviceAirport(booking), booking.flightNum].filter(Boolean).join(", "),
+    [formatServiceLabel(booking), bookedServices(booking).length > 1 ? null : serviceAirport(booking), booking.flightNum].filter(Boolean).join(", "),
     when,
     `Amount: ${formatCurrencyINR(amount)}`,
   ].join("\n");

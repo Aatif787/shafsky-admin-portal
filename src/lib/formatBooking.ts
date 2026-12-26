@@ -123,7 +123,40 @@ export function formatPassengerCount(booking: BookingRecord): string | null {
 /**
  * Turns internal service codes (e.g. `multi_service`) into clear human-readable labels.
  */
+export interface BookedService {
+  service: string;
+  airport: string;
+  package: string;
+  flight: string;
+  when: string;
+  terminal: string;
+}
+
+/** The services of a booking that has more than one, in the order of the trip. */
+export function bookedServices(booking: BookingRecord): BookedService[] {
+  const meta = booking.metadataJson || {};
+  const rows = [meta.available_services, meta.services].find((r) => Array.isArray(r) && r.length > 1) as Record<string, unknown>[] | undefined;
+  const title = (v: unknown) =>
+    (safeText(v) || "").toLowerCase().replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const order = ["Departure", "Transit", "Arrival"];
+  return (rows || [])
+    .filter((r) => r && typeof r === "object")
+    .map((r) => ({
+      service: title(r.service_type),
+      airport: safeText(r.airport_code) || "",
+      package: title(r.package),
+      flight: safeText(r.flight_number) || "",
+      when: [safeText(r.travel_date), safeText(r.scheduled_time)].filter(Boolean).join(", "),
+      terminal: safeText(r.terminal) || "",
+    }))
+    .sort((a, b) => order.indexOf(a.service) - order.indexOf(b.service));
+}
+
 export function formatServiceLabel(booking: BookingRecord): string {
+  const several = bookedServices(booking);
+  if (several.length > 1) {
+    return several.map((s) => `${s.service} ${s.package}${s.airport ? ` at ${s.airport}` : ""}`).join(", ");
+  }
   const raw =
     safeText(booking.metadataJson?.package) ||
     safeText(booking.serviceCategory) ||

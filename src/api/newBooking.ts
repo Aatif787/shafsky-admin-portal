@@ -2,10 +2,14 @@ import { apiFetch } from "./client";
 
 export type Journey = "ARRIVAL" | "DEPARTURE" | "TRANSIT";
 
-export interface ServiceAirport {
+export interface Airport {
   code: string;
   name: string;
   city: string;
+}
+
+/** An airport where we work, and the services on sale there. */
+export interface ServiceAirport extends Airport {
   journeys: Journey[];
 }
 
@@ -14,24 +18,25 @@ export interface FoundFlight {
   airline: string | null;
   origin: string;
   destination: string;
+  /** The clock at that airport, such as 2026-12-28T09:15. */
   departs: string | null;
   arrives: string | null;
-  day: string;
-  terminal: string | null;
+  departsTerminal: string | null;
+  arrivesTerminal: string | null;
 }
 
 export interface TripLeg {
   number: string;
-  day: string;
   origin: string;
   destination: string;
   departs: string | null;
   arrives: string | null;
+  departs_terminal: string | null;
+  arrives_terminal: string | null;
 }
 
 export interface Trip {
-  airport: string;
-  journey: Journey;
+  services: Journey[];
   legs: TripLeg[];
   adults: number;
 }
@@ -44,6 +49,14 @@ export interface Package {
   expressFee: number;
   total: number;
   includes: string[];
+}
+
+/** What is on sale for one service of the trip. */
+export interface Offer {
+  service: Journey;
+  airport: string;
+  flightType: string;
+  packages: Package[];
 }
 
 export interface BookingLink {
@@ -71,9 +84,8 @@ export type GuestKind = "adult" | "child" | "infant";
 
 export interface NewBooking {
   trip: Trip;
-  package: string;
+  packages: Partial<Record<Journey, string>>;
   typed_flight: boolean;
-  terminal: string | null;
   guests: { name: string; kind: GuestKind; age: number | null }[];
   phone: string;
   email: string | null;
@@ -82,8 +94,9 @@ export interface NewBooking {
   gst_number: string | null;
   gst_address: string | null;
   expected_total: number;
-  discount: number;
-  discount_reason: string | null;
+  /** What the customer pays instead of the usual price. Super admin only. */
+  amount: number | null;
+  amount_reason: string | null;
   allow_duplicate: boolean;
 }
 
@@ -134,9 +147,10 @@ function post<T>(path: string, body?: unknown, once = false) {
 
 const base = "/api/admin/new-booking";
 export const getServiceAirports = () => apiFetch<ServiceAirport[]>(`${base}/airports`);
-export const findFlight = (q: { number: string; day: string; journey: "ARRIVAL" | "DEPARTURE"; airport: string }) =>
+export const searchAirports = (text: string) => apiFetch<Airport[]>(`/api/journey/global-airports?q=${encodeURIComponent(text)}`);
+export const findFlight = (q: { number: string; origin: string; destination: string; day: string; day_of: "ARRIVAL" | "DEPARTURE" }) =>
   post<FoundFlight>(`${base}/flight`, q);
-export const getPackages = (trip: Trip) => post<{ flightType: string; packages: Package[] }>(`${base}/quote`, trip);
+export const getPackages = (trip: Trip) => post<{ services: Offer[] }>(`${base}/quote`, trip);
 export const createBooking = (booking: NewBooking) => post<NewBookingResult>(base, booking, true);
 
 const link = (ref: string) => `/api/admin/booking-links/${encodeURIComponent(ref)}`;

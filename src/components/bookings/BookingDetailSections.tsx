@@ -19,7 +19,7 @@ import {
 import type { BookingRecord } from "../../types/dashboard";
 import { BookingStatusBadge } from "./BookingStatusBadge";
 import { getPassengers, passengerCount } from "../../lib/bookingBoard";
-import { formatServiceLabel } from "../../lib/formatBooking";
+import { bookedServices, formatServiceLabel } from "../../lib/formatBooking";
 import {
   formatOperationalDateTime,
   formatOperationalDate,
@@ -134,6 +134,12 @@ export const OverviewSection: React.FC<{ booking: BookingRecord }> = ({ booking 
         <Field label="ID" value={booking.id} mono />
         {booking.metadataJson?.created_by_staff && (
           <Field label="Made by" value={String(booking.metadataJson.created_by_staff)} />
+        )}
+        {Number(booking.metadataJson?.usual_price) > 0 && (
+          <Field
+            label="Usual price"
+            value={`${formatCurrencyINR(Number(booking.metadataJson?.usual_price))}. Changed because: ${booking.metadataJson?.amount_reason || ""}`}
+          />
         )}
         {Number(booking.metadataJson?.discount_amount) > 0 && (
           <Field
@@ -431,16 +437,30 @@ export const FlightSection: React.FC<{ booking: BookingRecord }> = ({ booking })
 export const ServiceSection: React.FC<{ booking: BookingRecord }> = ({ booking }) => {
   const services = booking.selectedServices || {};
   const options = booking.serviceOptions || {};
-  const hasServices = Object.keys(services).length > 0 || Object.keys(options).length > 0;
+  const several = bookedServices(booking);
+  const hasServices = several.length < 2 && (Object.keys(services).length > 0 || Object.keys(options).length > 0);
 
   return (
     <SectionCard title="Service Details" icon={<Package className="h-4 w-4 text-orange-600" />}>
       <div className="space-y-5">
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-5">
-          <Field label="Package / Tier" value={booking.metadataJson?.package || booking.serviceType} />
+          <Field label="Package / Tier" value={several.length > 1 ? formatServiceLabel(booking) : booking.metadataJson?.package || booking.serviceType} />
           <Field label="Service Airport" value={booking.metadataJson?.service_airport} mono />
           <Field label="Journey Type" value={booking.metadataJson?.journey_type} />
         </div>
+
+        {several.length > 1 && (
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {several.map((s) => (
+              <li key={`${s.service}-${s.airport}`} className="py-3 text-[13px] text-slate-600">
+                <span className="block font-semibold text-slate-900">
+                  {s.service} at {s.airport}, {s.package}
+                </span>
+                {[s.flight, s.when, s.terminal && `Terminal ${s.terminal.replace(/^terminal\s*/i, "")}`].filter(Boolean).join(", ")}
+              </li>
+            ))}
+          </ul>
+        )}
 
         {hasServices && (
           <div className="border-t border-slate-100 pt-4">

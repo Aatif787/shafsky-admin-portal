@@ -5,28 +5,26 @@ import {
   createBooking,
   getPackages,
   getServiceAirports,
+  type Airport,
   type GuestKind,
   type Journey,
   type NewBookingResult,
-  type Package,
+  type Offer,
   type ServiceAirport,
   type Trip,
-  type TripLeg,
 } from "../api/newBooking";
 import { useAuth } from "../auth/useAuth";
 import { useBookingBoard } from "../context/BookingBoardContext";
-import { FlightLeg, Label, emptyLeg, type LegState } from "../components/bookings/FlightLeg";
+import { AirportField, airportText } from "../components/bookings/AirportField";
+import { FlightLeg, Label, emptyLeg, toTripLeg, type LegState, type Needs } from "../components/bookings/FlightLeg";
 import { ShareLink } from "../components/bookings/ShareLink";
 import { Problem, inputClass, primaryButton, quietButton } from "../components/staff/parts";
 import { formatCurrencyINR } from "../lib/dateUtils";
 import { formatShortRef } from "../lib/formatBooking";
 import { todayKey } from "../lib/staffText";
 
-const JOURNEYS: { id: Journey; label: string }[] = [
-  { id: "ARRIVAL", label: "Arrival" },
-  { id: "DEPARTURE", label: "Departure" },
-  { id: "TRANSIT", label: "Transit" },
-];
+const SERVICE_NAME: Record<Journey, string> = { DEPARTURE: "Departure", TRANSIT: "Transit", ARRIVAL: "Arrival" };
+const inWords = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] || "");
 
 interface Guest {
   key: number;
@@ -44,19 +42,6 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
     {children}
   </section>
 );
-
-/** The leg as the server wants it, or null while something is missing. */
-function toLeg(leg: LegState, arriving: boolean, airport: string): TripLeg | null {
-  const base = { number: leg.number.trim(), day: leg.day };
-  if (leg.found) {
-    const { origin, destination, departs, arrives } = leg.found;
-    return { ...base, origin, destination, departs: arriving ? null : departs, arrives: arriving ? arrives : null };
-  }
-  if (!leg.typed || base.number.length < 3 || !base.day || leg.other.length !== 3 || !leg.time) return null;
-  return arriving
-    ? { ...base, origin: leg.other, destination: airport, departs: null, arrives: leg.time }
-    : { ...base, origin: airport, destination: leg.other, departs: leg.time, arrives: null };
-}
 
 const Done: React.FC<{ result: NewBookingResult; name: string; phone: string; summary: string; onAgain: () => void }> = ({
   result,
@@ -117,18 +102,20 @@ export const NewBooking: React.FC = () => {
 
   const [airports, setAirports] = useState<ServiceAirport[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [airport, setAirport] = useState("");
-  const [journey, setJourney] = useState<Journey>("ARRIVAL");
+  const [from, setFrom] = useState<Airport | null>(null);
+  const [to, setTo] = useState<Airport | null>(null);
+  const [hub, setHub] = useState("");
+  const [ticks, setTicks] = useState<Journey[]>([]);
   const [legs, setLegs] = useState<[LegState, LegState]>([emptyLeg, emptyLeg]);
-  const [packages, setPackages] = useState<Package[] | null>(null);
+  const [offers, setOffers] = useState<Offer[] | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [slug, setSlug] = useState("");
+  const [slugs, setSlugs] = useState<Partial<Record<Journey, string>>>({});
   const [guests, setGuests] = useState<Guest[]>(() => [newGuest()]);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [gst, setGst] = useState({ company: "", number: "", address: "" });
-  const [discount, setDiscount] = useState("");
+  const [ownAmount, setOwnAmount] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,28 +129,43 @@ export const NewBooking: React.FC = () => {
     });
   }, []);
 
-  const place = airports?.find((a) => a.code === airport);
-  const transit = journey === "TRANSIT";
   const adults = guests.filter((g) => g.kind === "adult").length;
+  const sells = (code: string | undefined, service: Journey) => Boolean(airports?.find((a) => a.code === code)?.journeys.includes(service));
+  const hubs = (airports || []).filter((a) => a.journeys.includes("TRANSIT") && a.code !== from?.code && a.code !== to?.code);
+  const offered = { DEPARTURE: sells(from?.code, "DEPARTURE"), TRANSIT: Boolean(from && to && hubs.length), ARRIVAL: sells(to?.code, "ARRIVAL") };
+  const key = (["DEPARTURE", "TRANSIT", "ARRIVAL"] as Journey[]).filter((s) => ticks.includes(s) && offered[s]).join(" ");
+  const services = useMemo(() => (key ? (key.split(" ") as Journey[]) : []), [key]);
+  const transit = services.includes("TRANSIT");
+  const middle = transit && hubs.some((a) => a.code === hub) ? hub : "";
+  const sameAirport = Boolean(from && to && from.code === to.code);
+  const readyForFlights = Boolean(from && to && !sameAirport && services.length && (!transit || middle));
+
+  const needs = useMemo<[Needs, Needs]>(() => {
+    const leaves = services.includes("DEPARTURE");
+    const lands = services.includes("ARRIVAL");
+    return transit
+      ? [{ departs: leaves, arrives: true }, { departs: true, arrives: lands }]
+      : [{ departs: leaves, arrives: lands }, { departs: false, arrives: false }];
+  }, [services, transit]);
 
   const trip = useMemo<Trip | null>(() => {
-    if (!airport) return null;
-    const first = toLeg(legs[0], journey !== "DEPARTURE", airport);
-    const second = transit ? toLeg(legs[1], false, airport) : null;
+    if (!readyForFlights || !from || !to) return null;
+    const first = toTripLeg(legs[0], from.code, middle || to.code, needs[0]);
+    const second = transit ? toTripLeg(legs[1], middle, to.code, needs[1]) : null;
     if (!first || (transit && !second)) return null;
-    return { airport, journey, legs: second ? [first, second] : [first], adults: Math.max(1, adults) };
-  }, [airport, journey, transit, legs, adults]);
+    return { services, legs: second ? [first, second] : [first], adults: Math.max(1, adults) };
+  }, [readyForFlights, from, to, middle, transit, services, needs, legs, adults]);
 
   // Prices always come from the server, for exactly this flight and number of adults.
   useEffect(() => {
-    setPackages(null);
+    setOffers(null);
     setQuoteError(null);
     if (!trip) return;
     let stale = false;
     const timer = window.setTimeout(async () => {
       const res = await getPackages(trip);
       if (stale) return;
-      if (res.data) setPackages(res.data.packages);
+      if (res.data) setOffers(res.data.services);
       else setQuoteError(res.error);
     }, 300);
     return () => {
@@ -172,26 +174,45 @@ export const NewBooking: React.FC = () => {
     };
   }, [trip]);
 
-  const chosen = packages?.find((p) => p.slug === slug);
-  const off = superAdmin ? Math.max(0, Number(discount) || 0) : 0;
-  const total = chosen ? Math.round((chosen.total - off) * 100) / 100 : 0;
+  const chosen = (offers || []).map((o) => ({ ...o, picked: o.packages.find((p) => p.slug === slugs[o.service]) }));
+  const priced = chosen.length > 0 && chosen.every((c) => c.picked);
+  const usual = priced ? Math.round(chosen.reduce((sum, c) => sum + (c.picked?.total || 0), 0) * 100) / 100 : 0;
+  const shortNotice = chosen.reduce((sum, c) => sum + (c.picked?.expressFee || 0), 0);
+  const own = superAdmin && ownAmount ? Number(ownAmount) : null;
+  const differs = own !== null && own !== usual;
+  const total = own ?? usual;
 
-  const pickAirport = (code: string) => {
-    setAirport(code);
+  /** A flight belongs to its two airports, so it is cleared when they change. */
+  const setPlaces = (part: { from?: Airport | null; to?: Airport | null; hub?: string }) => {
+    if (part.from !== undefined) setFrom(part.from);
+    if (part.to !== undefined) setTo(part.to);
+    if (part.hub !== undefined) setHub(part.hub);
     setLegs([emptyLeg, emptyLeg]);
-    const offered = airports?.find((a) => a.code === code)?.journeys || [];
-    if (!offered.includes(journey)) setJourney(offered[0] || "ARRIVAL");
+  };
+
+  const tick = (service: Journey) => {
+    setTicks((old) => (old.includes(service) ? old.filter((s) => s !== service) : [...old, service]));
+    if (service === "TRANSIT") setLegs([emptyLeg, emptyLeg]);
   };
 
   const setGuest = (key: number, part: Partial<Guest>) =>
     setGuests((old) => old.map((g) => (g.key === key ? { ...g, ...part } : g)));
 
-  const missing = !airport
-    ? "Choose the airport."
-    : !trip
-      ? "Find the flight, or type its details."
-      : !chosen
-        ? "Choose a package."
+  const unpicked = chosen.find((c) => !c.picked);
+  const missing = !from || !to
+    ? "Choose both airports."
+    : sameAirport
+      ? "The two airports must be different."
+      : !services.length
+        ? "Tick at least one service."
+        : transit && !middle
+          ? "Choose the transit airport."
+          : !trip
+            ? "Find the flight, or type its details."
+            : !offers
+              ? quoteError || "Wait until the prices are loaded."
+              : unpicked
+                ? `Choose a package for the ${unpicked.service.toLowerCase()} at ${unpicked.airport}.`
         : guests.some((g) => !/^[A-Za-z][A-Za-z\s]+$/.test(g.name.trim()))
           ? "Write every passenger's full name, letters only."
           : guests[0].kind !== "adult"
@@ -200,17 +221,17 @@ export const NewBooking: React.FC = () => {
               ? "Enter the customer's phone number."
               : gst.number && !/^[0-9A-Z]{15}$/.test(gst.number)
                 ? "The GST number has 15 letters and numbers."
-                : off > 0 && off >= chosen.total
-                  ? "The discount must be less than the price."
-                  : off > 0 && reason.trim().length < 3
-                    ? "Write why you are giving the discount."
+                : own !== null && (own < 1 || own > 1000000)
+                  ? "The amount must be between ₹1 and ₹10,00,000."
+                  : differs && reason.trim().length < 3
+                    ? "Write why the amount is different."
                     : "";
 
   // A message about the form is gone as soon as the form changes.
   useEffect(() => {
     setError(null);
     setTwin(null);
-  }, [missing, trip, slug, phone, total]);
+  }, [missing, trip, slugs, phone, total]);
 
   const submit = async (allowDuplicate: boolean) => {
     if (busy) return;
@@ -220,9 +241,8 @@ export const NewBooking: React.FC = () => {
     setTwin(null);
     const res = await createBooking({
       trip,
-      package: slug,
-      typed_flight: legs[0].typed || (transit && legs[1].typed),
-      terminal: legs[0].found?.terminal || null,
+      packages: Object.fromEntries(services.map((s) => [s, slugs[s]])),
+      typed_flight: !legs[0].found || (transit && !legs[1].found),
       guests: guests.map((g) => ({ name: g.name.trim(), kind: g.kind, age: g.age ? Number(g.age) : null })),
       phone: phone.trim(),
       email: email.trim() || null,
@@ -230,9 +250,9 @@ export const NewBooking: React.FC = () => {
       gst_company: gst.company.trim() || null,
       gst_number: gst.number || null,
       gst_address: gst.address.trim() || null,
-      expected_total: total,
-      discount: off,
-      discount_reason: off ? reason.trim() : null,
+      expected_total: usual,
+      amount: differs ? own : null,
+      amount_reason: differs ? reason.trim() : null,
       allow_duplicate: allowDuplicate,
     });
     setBusy(false);
@@ -245,15 +265,15 @@ export const NewBooking: React.FC = () => {
 
   const again = () => {
     setDone(null);
-    setAirport("");
-    setLegs([emptyLeg, emptyLeg]);
-    setSlug("");
+    setPlaces({ from: null, to: null, hub: "" });
+    setTicks([]);
+    setSlugs({});
     setGuests([newGuest()]);
     setPhone("");
     setEmail("");
     setNotes("");
     setGst({ company: "", number: "", address: "" });
-    setDiscount("");
+    setOwnAmount("");
     setReason("");
   };
 
@@ -263,7 +283,12 @@ export const NewBooking: React.FC = () => {
         result={done}
         name={guests[0].name.trim()}
         phone={/^\+/.test(phone.trim()) || phone.replace(/\D/g, "").length > 10 ? phone : `91${phone}`}
-        summary={[chosen?.name, place?.city || airport, trip?.legs.map((l) => l.number).join(" and ")].filter(Boolean).join(", ")}
+        summary={[
+          inWords(chosen.map((c) => `${SERVICE_NAME[c.service]} at ${c.airport} (${c.picked?.name})`)),
+          trip?.legs.map((l) => l.number).join(" and "),
+        ]
+          .filter(Boolean)
+          .join(", ")}
         onAgain={again}
       />
     );
@@ -279,50 +304,71 @@ export const NewBooking: React.FC = () => {
       className="grid items-start gap-5 pb-10 lg:grid-cols-[minmax(0,1fr)_320px]"
     >
       <div className="min-w-0 space-y-5">
-        <Section title="Flight">
+        <Section title="Trip">
           <Problem text={loadError} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Label text="Airport where we meet the guest">
-              <select id="airport" value={airport} onChange={(e) => pickAirport(e.target.value)} className={inputClass}>
-                <option value="">{airports ? "Choose airport" : "Loading…"}</option>
-                {airports?.map((a) => (
+            <AirportField id="from" label="From" value={from} onChange={(a) => setPlaces({ from: a })} ours={airports || []} />
+            <AirportField id="to" label="To" value={to} onChange={(a) => setPlaces({ to: a })} ours={airports || []} />
+          </div>
+          {sameAirport && <Problem text="The two airports must be different." />}
+          <fieldset disabled={!from || !to || sameAirport}>
+            <legend className="mb-1.5 text-[13px] font-medium text-slate-700">Services (tick one or more)</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(["DEPARTURE", "TRANSIT", "ARRIVAL"] as Journey[]).map((s) => {
+                const where = s === "DEPARTURE" ? from : s === "ARRIVAL" ? to : null;
+                const note =
+                  !from || !to
+                    ? "Choose both airports first"
+                    : s === "TRANSIT"
+                      ? "Between two flights"
+                      : offered[s]
+                        ? `At ${where?.city || where?.code}`
+                        : `We do not work at ${where?.code}`;
+                return (
+                  <label
+                    key={s}
+                    className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 ${
+                      services.includes(s) ? "border-[#0c4a5b] ring-1 ring-[#0c4a5b]" : "border-slate-200"
+                    } ${from && to && offered[s] ? "cursor-pointer hover:border-slate-400" : "opacity-60"}`}
+                  >
+                    <input
+                      type="checkbox"
+                      name={s}
+                      checked={services.includes(s)}
+                      disabled={!offered[s]}
+                      onChange={() => tick(s)}
+                      className="mt-0.5 h-4 w-4 accent-[#0c4a5b]"
+                    />
+                    <span>
+                      <span className="block text-[13px] font-semibold text-slate-900">{SERVICE_NAME[s]}</span>
+                      <span className="block text-xs text-slate-600">{note}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          {transit && (
+            <Label text="Transit airport" className="sm:max-w-[calc(50%-0.5rem)]">
+              <select id="hub" value={middle} onChange={(e) => setPlaces({ hub: e.target.value })} className={inputClass}>
+                <option value="">Choose airport</option>
+                {hubs.map((a) => (
                   <option key={a.code} value={a.code}>
-                    {a.city || a.name} ({a.code})
+                    {airportText(a)}
                   </option>
                 ))}
               </select>
             </Label>
-            <fieldset disabled={!place}>
-              <legend className="mb-1.5 text-[13px] font-medium text-slate-700">Service</legend>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 p-1">
-                {JOURNEYS.map((j) => (
-                  <button
-                    key={j.id}
-                    type="button"
-                    aria-pressed={journey === j.id}
-                    disabled={place && !place.journeys.includes(j.id)}
-                    onClick={() => {
-                      setJourney(j.id);
-                      setLegs([emptyLeg, emptyLeg]);
-                    }}
-                    className={`h-8 rounded-md text-[13px] font-medium disabled:opacity-40 ${
-                      journey === j.id ? "bg-[#0b1b2b] text-white" : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {j.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-          {place && (
-            <>
+          )}
+          {readyForFlights && from && to && (
+            <div className="space-y-4 border-t border-slate-100 pt-4">
               <FlightLeg
-                key={`${airport}-${journey}-1`}
+                key={`${from.code}-${middle || to.code}-1`}
                 id="leg1"
-                title={transit ? "Flight coming in" : undefined}
-                journey={journey === "DEPARTURE" ? "DEPARTURE" : "ARRIVAL"}
-                airport={airport}
+                title={transit ? "First flight" : undefined}
+                origin={from.code}
+                destination={middle || to.code}
+                needs={needs[0]}
                 value={legs[0]}
                 onChange={(leg) => setLegs((old) => [leg, old[1]])}
                 minDay={todayKey()}
@@ -330,53 +376,67 @@ export const NewBooking: React.FC = () => {
               {transit && (
                 <div className="border-t border-slate-100 pt-4">
                   <FlightLeg
-                    key={`${airport}-${journey}-2`}
+                    key={`${middle}-${to.code}-2`}
                     id="leg2"
-                    title="Flight going out"
-                    journey="DEPARTURE"
-                    airport={airport}
+                    title="Second flight"
+                    origin={middle}
+                    destination={to.code}
+                    needs={needs[1]}
                     value={legs[1]}
                     onChange={(leg) => setLegs((old) => [old[0], leg])}
                     minDay={legs[0].day || todayKey()}
                   />
                 </div>
               )}
-            </>
+            </div>
           )}
         </Section>
 
-        <Section title="Package">
+        <Section title={services.length > 1 ? "Packages" : "Package"}>
           {!trip ? (
-            <p className="text-[13px] text-slate-500">Packages and prices show here once the flight is filled in.</p>
+            <p className="text-[13px] text-slate-600">Packages and prices show here once the flight is filled in.</p>
           ) : quoteError ? (
             <Problem text={quoteError} />
-          ) : !packages ? (
-            <p className="text-[13px] text-slate-500">Loading prices…</p>
-          ) : packages.length === 0 ? (
-            <p className="text-[13px] text-slate-600">No package is on sale for this flight at {airport}.</p>
+          ) : !offers ? (
+            <p className="text-[13px] text-slate-600">Loading prices…</p>
           ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {packages.map((p) => (
-                <button
-                  key={p.slug}
-                  type="button"
-                  aria-pressed={slug === p.slug}
-                  onClick={() => setSlug(p.slug)}
-                  className={`rounded-lg border px-3 py-3 text-left ${
-                    slug === p.slug ? "border-[#0c4a5b] ring-1 ring-[#0c4a5b]" : "border-slate-200 hover:border-slate-400"
-                  }`}
-                >
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-semibold text-slate-900">{p.name}</span>
-                    <span className="text-sm font-semibold tabular-nums text-slate-900">{formatCurrencyINR(p.perAdult)}</span>
-                  </span>
-                  <span className="mt-0.5 block text-xs text-slate-500">per adult</span>
-                  {p.includes.length > 0 && (
-                    <span className="mt-2 block text-xs leading-5 text-slate-600">{p.includes.slice(0, 5).join(", ")}</span>
-                  )}
-                </button>
-              ))}
-            </div>
+            offers.map((o) => (
+              <div key={o.service} role="group" aria-label={`${SERVICE_NAME[o.service]} at ${o.airport}`} className="space-y-2">
+                {offers.length > 1 && (
+                  <h3 className="text-[13px] font-semibold text-slate-900">
+                    {SERVICE_NAME[o.service]} at {o.airport}
+                  </h3>
+                )}
+                {o.packages.length === 0 ? (
+                  <p className="text-[13px] text-slate-600">
+                    No package is on sale for the {o.service.toLowerCase()} at {o.airport} on this trip.
+                  </p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {o.packages.map((p) => (
+                      <button
+                        key={p.slug}
+                        type="button"
+                        aria-pressed={slugs[o.service] === p.slug}
+                        onClick={() => setSlugs((old) => ({ ...old, [o.service]: p.slug }))}
+                        className={`rounded-lg border px-3 py-3 text-left ${
+                          slugs[o.service] === p.slug ? "border-[#0c4a5b] ring-1 ring-[#0c4a5b]" : "border-slate-200 hover:border-slate-400"
+                        }`}
+                      >
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="text-sm font-semibold text-slate-900">{p.name}</span>
+                          <span className="text-sm font-semibold tabular-nums text-slate-900">{formatCurrencyINR(p.perAdult)}</span>
+                        </span>
+                        <span className="mt-0.5 block text-xs text-slate-500">per adult</span>
+                        {p.includes.length > 0 && (
+                          <span className="mt-2 block text-xs leading-5 text-slate-600">{p.includes.slice(0, 5).join(", ")}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))
           )}
         </Section>
 
@@ -460,51 +520,58 @@ export const NewBooking: React.FC = () => {
 
       <aside className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 lg:sticky lg:top-24">
         <h2 className="text-[15px] font-semibold text-slate-900">To pay</h2>
-        {chosen ? (
+        {chosen.some((c) => c.picked) ? (
           <dl className="space-y-2 text-[13px] text-slate-700">
-            <div className="flex justify-between gap-3">
-              <dt>
-                {chosen.name}, {adults} adult{adults === 1 ? "" : "s"}
-              </dt>
-              <dd className="tabular-nums">{formatCurrencyINR(chosen.price)}</dd>
-            </div>
-            {chosen.expressFee > 0 && (
+            {chosen.map((c) => (
+              <div key={c.service} className="flex justify-between gap-3">
+                <dt>
+                  {SERVICE_NAME[c.service]} at {c.airport}
+                  <span className="block text-xs text-slate-500">
+                    {c.picked ? `${c.picked.name}, ${adults} adult${adults === 1 ? "" : "s"}` : "No package chosen yet"}
+                  </span>
+                </dt>
+                <dd className="tabular-nums">{c.picked ? formatCurrencyINR(c.picked.price) : ""}</dd>
+              </div>
+            ))}
+            {shortNotice > 0 && (
               <div className="flex justify-between gap-3">
                 <dt>Short notice fee</dt>
-                <dd className="tabular-nums">{formatCurrencyINR(chosen.expressFee)}</dd>
+                <dd className="tabular-nums">{formatCurrencyINR(shortNotice)}</dd>
               </div>
             )}
-            {off > 0 && (
-              <div className="flex justify-between gap-3">
-                <dt>Discount</dt>
-                <dd className="tabular-nums">- {formatCurrencyINR(off)}</dd>
+            {priced && differs && (
+              <div className="flex justify-between gap-3 border-t border-slate-100 pt-3">
+                <dt>Usual price</dt>
+                <dd className="tabular-nums line-through">{formatCurrencyINR(usual)}</dd>
               </div>
             )}
-            <div className="flex items-baseline justify-between gap-3 border-t border-slate-100 pt-3">
-              <dt className="font-semibold text-slate-900">Total</dt>
-              <dd className="text-xl font-semibold tabular-nums text-slate-900">{formatCurrencyINR(total)}</dd>
-            </div>
+            {priced && (
+              <div className={`flex items-baseline justify-between gap-3 ${differs ? "" : "border-t border-slate-100 pt-3"}`}>
+                <dt className="font-semibold text-slate-900">Customer pays</dt>
+                <dd className="text-xl font-semibold tabular-nums text-slate-900">{formatCurrencyINR(total)}</dd>
+              </div>
+            )}
           </dl>
         ) : (
-          <p className="text-[13px] text-slate-500">Choose a flight and a package.</p>
+          <p className="text-[13px] text-slate-600">Choose the flight and a package.</p>
         )}
 
-        {superAdmin && chosen && (
-          <details open={off > 0 || undefined}>
-            <summary className="cursor-pointer text-[13px] font-medium text-slate-700">Give a discount</summary>
+        {superAdmin && priced && (
+          <details open={ownAmount !== "" || undefined}>
+            <summary className="cursor-pointer text-[13px] font-medium text-slate-700">Set your own amount</summary>
             <div className="mt-3 space-y-3">
-              <Label text="Discount in rupees">
+              <Label text="Amount in rupees" hint="The payment link is made for this amount">
                 <input
-                  id="discount"
-                  inputMode="decimal"
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ""))}
-                  maxLength={9}
+                  id="own-amount"
+                  inputMode="numeric"
+                  value={ownAmount}
+                  onChange={(e) => setOwnAmount(e.target.value.replace(/\D/g, "").replace(/^0+/, ""))}
+                  maxLength={7}
                   className={inputClass}
                 />
               </Label>
               <Label text="Why">
-                <input id="discount-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className={inputClass} />
+                <input id="amount-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className={inputClass} />
               </Label>
             </div>
           </details>
@@ -531,6 +598,14 @@ export const NewBooking: React.FC = () => {
           {busy ? "Making the booking…" : "Make booking and payment link"}
         </button>
         <p className="text-xs text-slate-500">The customer pays with the link. Nothing is confirmed before that.</p>
+        {can("payment_links") && (
+          <p className="border-t border-slate-100 pt-4 text-[13px] text-slate-600">
+            Only need a payment, without a booking?{" "}
+            <Link to="/payment-links?new=1" className="font-semibold text-[#0c4a5b] hover:underline">
+              Make a link for any amount
+            </Link>
+          </p>
+        )}
       </aside>
     </form>
   );
