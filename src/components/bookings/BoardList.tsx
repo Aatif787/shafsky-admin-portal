@@ -103,7 +103,7 @@ const Notes: React.FC<{ booking: BookingRecord; twin?: string }> = ({ booking, t
       )}
       {twin && (
         <div className="text-emerald-800">
-          Same guest is already confirmed in {formatShortRef(twin)}
+          Same guest paid in {formatShortRef(twin)}
         </div>
       )}
     </div>

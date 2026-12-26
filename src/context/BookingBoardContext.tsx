@@ -26,6 +26,9 @@ interface BookingBoard {
   /** Live bookings, or test bookings when showTest is on. */
   bookings: BookingRecord[];
   counts: Counts;
+  /** Which list a booking is in. Every booking is in exactly one. */
+  viewOf: (booking: BookingRecord) => BoardView;
+  /** Duplicate booking ref -> the paid booking of the same guests. */
   paidTwins: Map<string, string>;
   testCount: number;
   showTest: boolean;
@@ -48,6 +51,7 @@ const EMPTY_COUNTS: Counts = {
   other: 0,
   completed: 0,
   cancelled: 0,
+  duplicate: 0,
 };
 
 const BookingBoardContext = createContext<BookingBoard | null>(null);
@@ -132,14 +136,18 @@ export const BookingBoardProvider: React.FC<{ enabled: boolean; children: React.
     const ids = new Set(all.map((b) => b.id));
     const merged = [...all, ...found.filter((b) => !ids.has(b.id))];
     const bookings = merged.filter((b) => isBookingTestRecord(b) === showTest);
+    const paidTwins = findPaidTwins(bookings);
+    const viewOf = (b: BookingRecord): BoardView =>
+      paidTwins.has(b.bookingRef) ? "duplicate" : boardView(b);
     const counts = { ...EMPTY_COUNTS };
     for (const b of all) {
-      if (isBookingTestRecord(b) === showTest) counts[boardView(b)] += 1;
+      if (isBookingTestRecord(b) === showTest) counts[viewOf(b)] += 1;
     }
     return {
       bookings,
       counts,
-      paidTwins: findPaidTwins(bookings),
+      viewOf,
+      paidTwins,
       testCount: all.filter(isBookingTestRecord).length,
       showTest,
       setShowTest,

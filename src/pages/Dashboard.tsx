@@ -10,7 +10,6 @@ import { useBookingActions } from "../hooks/useBookingActions";
 import { formatCurrencyINR } from "../lib/dateUtils";
 import { formatRelativeSync } from "../lib/formatBooking";
 import {
-  boardView,
   byNewest,
   byServiceTime,
   dayGroup,
@@ -35,13 +34,13 @@ export const Dashboard: React.FC = () => {
     loadExtra();
   }, [loadExtra]);
 
-  const inView = (view: BoardView) => board.bookings.filter((b) => boardView(b) === view);
+  const inView = (view: BoardView) => board.bookings.filter((b) => board.viewOf(b) === view);
   const confirmed = inView("confirmed").sort(byServiceTime);
   const today = confirmed.filter((b) => dayGroup(b) === "today");
   const tomorrow = confirmed.filter((b) => dayGroup(b) === "tomorrow");
   const check = inView("check").sort(byServiceTime);
   const unpaid = inView("unpaid")
-    .filter((b) => dayGroup(b) !== "past" && !board.paidTwins.has(b.bookingRef))
+    .filter((b) => dayGroup(b) !== "past")
     .sort(byServiceTime);
   const other = inView("other").sort(byNewest);
   const unpaidValue = unpaid

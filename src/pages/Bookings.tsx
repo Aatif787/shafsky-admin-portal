@@ -8,7 +8,6 @@ import type { BookingRecord } from "../types/dashboard";
 import {
   BOARD_VIEWS,
   SERVICE_GROUPS,
-  boardView,
   byNewest,
   byServiceTime,
   dayGroup,
@@ -68,6 +67,7 @@ const EMPTY_TEXT: Record<BoardView, string> = {
   other: "No open bookings for other services.",
   completed: "No completed bookings yet.",
   cancelled: "No cancelled bookings.",
+  duplicate: "No duplicate bookings.",
 };
 
 const fieldClass =
@@ -142,11 +142,11 @@ export const Bookings: React.FC = () => {
   const allSections: Section[] = searching
     ? BOARD_VIEWS.map((v) => ({
         title: v.label,
-        bookings: filtered.filter((b) => boardView(b) === v.id).sort(byNewest),
+        bookings: filtered.filter((b) => board.viewOf(b) === v.id).sort(byNewest),
       }))
     : buildSections(
         view,
-        filtered.filter((b) => boardView(b) === view && (!group || serviceGroup(b) === group))
+        filtered.filter((b) => board.viewOf(b) === view && (!group || serviceGroup(b) === group))
       );
 
   let room = limit;
@@ -163,7 +163,7 @@ export const Bookings: React.FC = () => {
 
   const groupCounts = SERVICE_GROUPS.map((g) => ({
     g,
-    n: filtered.filter((b) => boardView(b) === "other" && serviceGroup(b) === g).length,
+    n: filtered.filter((b) => board.viewOf(b) === "other" && serviceGroup(b) === g).length,
   })).filter((x) => x.n > 0);
 
   const toggle = (ref: string) =>
@@ -297,6 +297,12 @@ export const Bookings: React.FC = () => {
           </button>
         )}
       </div>
+
+      {view === "duplicate" && !searching && total > 0 && (
+        <p className="text-[13px] text-slate-600">
+          These guests left the payment and then paid in another booking. No follow-up is needed.
+        </p>
+      )}
 
       {view === "other" && !searching && groupCounts.length > 1 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Service">

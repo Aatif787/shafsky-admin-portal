@@ -7,13 +7,21 @@
  *   unpaid     airport booking was started, money has not come in
  *   other      hotel, ticket, transport, charter, cargo, medical, travel support…
  *   completed / cancelled
+ *   duplicate  unpaid attempt by a guest who then paid under another booking number
  */
 
 import type { BookingRecord } from "../types/dashboard";
 import { isQuoteEnquiry } from "./bookingEnquiry";
 import { safeText } from "./formatBooking";
 
-export type BoardView = "check" | "confirmed" | "unpaid" | "other" | "completed" | "cancelled";
+export type BoardView =
+  | "check"
+  | "confirmed"
+  | "unpaid"
+  | "other"
+  | "completed"
+  | "cancelled"
+  | "duplicate";
 
 export const BOARD_VIEWS: { id: BoardView; label: string; help: string }[] = [
   { id: "confirmed", label: "Confirmed", help: "Airport services the team has to deliver" },
@@ -22,6 +30,7 @@ export const BOARD_VIEWS: { id: BoardView; label: string; help: string }[] = [
   { id: "other", label: "Other services", help: "Hotel, ticket, transport, charter, cargo and more" },
   { id: "completed", label: "Completed", help: "Service delivered" },
   { id: "cancelled", label: "Cancelled", help: "Cancelled or rejected" },
+  { id: "duplicate", label: "Duplicate", help: "Unpaid attempts by guests who paid in another booking" },
 ];
 
 export function parseBoardView(raw: string | null | undefined): BoardView | null {
@@ -145,6 +154,7 @@ export function checkReason(booking: BookingRecord): string | null {
   return null;
 }
 
+/** The view from the booking alone. Screens use viewOf() from the board, which also knows duplicates. */
 export function boardView(booking: BookingRecord): BoardView {
   const status = safeText(booking.status).toUpperCase();
   if (status === "CANCELLED" || status === "REJECTED") return "cancelled";
@@ -322,27 +332,40 @@ export const byServiceTime = (a: BookingRecord, b: BookingRecord) =>
   (serviceMoment(a)?.at.getTime() ?? Infinity) - (serviceMoment(b)?.at.getTime() ?? Infinity) ||
   byNewest(a, b);
 
-const guestKey = (b: BookingRecord) => {
+const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}]/gu, "");
+
+/** Same phone, flight and day. A travel agent can share all three between different guests. */
+const tripKey = (b: BookingRecord) => {
   const phone = digits(b.passengerPhone).slice(-10);
   const flight = safeText(b.flightNum).replace(/\s/g, "").toUpperCase();
   const moment = serviceMoment(b);
-  return phone && flight && moment ? `${phone}|${flight}|${dayKey(moment.at)}` : "";
+  return phone && flight && flight !== "N/A" && moment
+    ? `${phone}|${flight}|${dayKey(moment.at)}|${serviceAirport(b)}|${journeyType(b)}`
+    : "";
 };
 
 /**
- * Unpaid booking ref -> confirmed booking ref for the same guest, flight and day.
- * Guests often retry a failed payment as a new booking; nobody should chase the old one.
+ * Unpaid booking ref -> paid booking ref for the same guests on the same trip.
+ * Guests often leave a payment and start again; nobody should chase the first attempt.
+ * Every named passenger must be in the paid booking, otherwise someone is still unpaid.
  */
 export function findPaidTwins(bookings: BookingRecord[]): Map<string, string> {
-  const confirmed = new Map<string, string>();
+  const paid = new Map<string, BookingRecord[]>();
   for (const b of bookings) {
-    const key = guestKey(b);
-    if (key && ["confirmed", "completed"].includes(boardView(b))) confirmed.set(key, b.bookingRef);
+    const key = tripKey(b);
+    if (key && paymentState(b) === "paid" && ["confirmed", "check", "completed"].includes(boardView(b))) {
+      paid.set(key, [...(paid.get(key) || []), b]);
+    }
   }
   const twins = new Map<string, string>();
   for (const b of bookings) {
-    const match = boardView(b) === "unpaid" ? confirmed.get(guestKey(b)) : undefined;
-    if (match) twins.set(b.bookingRef, match);
+    if (boardView(b) !== "unpaid") continue;
+    const names = getPassengers(b).map((p) => nameKey(p.name));
+    const match = (paid.get(tripKey(b)) || []).find((other) => {
+      const covered = new Set(getPassengers(other).map((p) => nameKey(p.name)));
+      return passengerCount(b) <= passengerCount(other) && names.every((n) => covered.has(n));
+    });
+    if (match) twins.set(b.bookingRef, match.bookingRef);
   }
   return twins;
 }

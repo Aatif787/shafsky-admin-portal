@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   AlertTriangle,
@@ -44,7 +44,6 @@ import { PaymentPill } from "../components/bookings/PaymentPill";
 import { FlightCheck } from "../components/bookings/FlightCheck";
 import { useBookingBoard } from "../context/BookingBoardContext";
 import {
-  boardView,
   checkReason,
   formatServiceDay,
   formatServiceTime,
@@ -57,7 +56,7 @@ export const BookingDetail: React.FC = () => {
   const { bookingRef } = useParams<{ bookingRef: string }>();
   const navigate = useNavigate();
   const { role } = useAuth();
-  const { refresh: refreshBoard } = useBookingBoard();
+  const { refresh: refreshBoard, viewOf, paidTwins } = useBookingBoard();
   const canRecycle = role === "ADMIN" || role === "SUPER_ADMIN";
 
   const [booking, setBooking] = useState<BookingRecord | null>(null);
@@ -248,7 +247,7 @@ export const BookingDetail: React.FC = () => {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
+          onClick={() => navigate(booking ? `/bookings?view=${viewOf(booking)}` : "/bookings")}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -267,7 +266,7 @@ export const BookingDetail: React.FC = () => {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
+          onClick={() => navigate(booking ? `/bookings?view=${viewOf(booking)}` : "/bookings")}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -301,7 +300,7 @@ export const BookingDetail: React.FC = () => {
         <div>
           <button
             type="button"
-            onClick={() => navigate(booking ? `/bookings?view=${boardView(booking)}` : "/bookings")}
+            onClick={() => navigate(booking ? `/bookings?view=${viewOf(booking)}` : "/bookings")}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-lime-700 transition-colors mb-2"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -366,6 +365,16 @@ export const BookingDetail: React.FC = () => {
           <button type="button" onClick={() => setActionError(null)} className="text-rose-600 hover:text-rose-800">
             <X className="h-4 w-4" />
           </button>
+        </div>
+      )}
+
+      {paidTwins.has(booking.bookingRef) && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] font-medium text-emerald-900">
+          Duplicate. The same guest paid in booking{" "}
+          <Link to={`/bookings/${paidTwins.get(booking.bookingRef)}`} className="underline">
+            {paidTwins.get(booking.bookingRef)}
+          </Link>
+          .
         </div>
       )}
 

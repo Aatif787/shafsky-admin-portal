@@ -7,6 +7,7 @@ import {
   BadgeCheck,
   Hotel,
   XCircle,
+  Copy,
   Plane,
   CreditCard,
   Radio,
@@ -29,6 +30,7 @@ const VIEW_ICONS: Record<BoardView, LucideIcon> = {
   other: Hotel,
   completed: Archive,
   cancelled: XCircle,
+  duplicate: Copy,
 };
 
 interface SidebarProps {
