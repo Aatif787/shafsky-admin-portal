@@ -16,6 +16,24 @@ export function makePassword(): string {
   return [0, 4, 8, 12].map((i) => out.slice(i, i + 4).join("")).join("-");
 }
 
+/** First name and four digits, such as rahul4821. The server refuses an ID that is already used. */
+export function makeLoginId(name: string): string {
+  const first = name.trim().toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]/g, "") || "staff";
+  return `${first.slice(0, 20)}${1000 + (crypto.getRandomValues(new Uint16Array(1))[0] % 9000)}`;
+}
+
+export const GenerateButton: React.FC<{ onClick: () => void; disabled?: boolean }> = ({ onClick, disabled }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+  >
+    <RefreshCw className="h-3.5 w-3.5" />
+    Generate
+  </button>
+);
+
 /** Shown as plain text: the super admin has to pass it on. */
 export const NewPasswordField: React.FC<{
   id: string;
@@ -38,15 +56,7 @@ export const NewPasswordField: React.FC<{
         disabled={disabled}
         className={`${inputClass} font-mono`}
       />
-      <button
-        type="button"
-        onClick={() => onChange(makePassword())}
-        disabled={disabled}
-        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
-      >
-        <RefreshCw className="h-3.5 w-3.5" />
-        Generate
-      </button>
+      <GenerateButton onClick={() => onChange(makePassword())} disabled={disabled} />
     </div>
     <p className="mt-1.5 text-xs text-slate-500">
       {lengthProblem(value) || `Made for you. You can also type your own, at least ${PASSWORD_MIN_LENGTH} characters`}

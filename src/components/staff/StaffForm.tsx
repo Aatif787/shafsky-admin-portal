@@ -5,7 +5,7 @@ import { createStaff, updateStaff, type StaffMember } from "../../api/staff";
 import { PERMISSIONS, SERVICES } from "../../auth/access";
 import type { StaffAccess } from "../../types/auth";
 import { PASSWORD_MIN_LENGTH, PasswordField } from "../ui/PasswordField";
-import { NewPasswordField, makePassword } from "./NewPasswordField";
+import { GenerateButton, NewPasswordField, makeLoginId, makePassword } from "./NewPasswordField";
 import { Actions, Problem, inputClass } from "./parts";
 
 /** What the person is here for. Each one only fills in the ticks, which can still be changed. */
@@ -49,8 +49,7 @@ export const StaffForm: React.FC<{
   onCancel: () => void;
 }> = ({ person, onCreated, onSaved, onCancel }) => {
   const [name, setName] = useState(person?.name || "");
-  const [email, setEmail] = useState("");
-  const [emailTouched, setEmailTouched] = useState(false);
+  const [loginId, setLoginId] = useState("");
   const [job, setJob] = useState(person?.job || "");
   const [full, setFull] = useState(person ? person.access === null : false);
   const [pages, setPages] = useState<string[]>(person?.access?.pages || []);
@@ -59,9 +58,6 @@ export const StaffForm: React.FC<{
   const [mine, setMine] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const suggested = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "");
-  const loginId = emailTouched ? email : suggested ? `${suggested}@sfsadmin.io` : "";
 
   const choose = (preset: (typeof JOBS)[number]) => {
     setJob(preset.label);
@@ -94,8 +90,8 @@ export const StaffForm: React.FC<{
 
   const missing = !name.trim()
     ? "Write the person's name."
-    : !person && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(loginId)
-      ? "The login ID must look like name@sfsadmin.io."
+    : !person && !/^[a-z0-9][a-z0-9._@+-]{2,}$/.test(loginId)
+      ? "The login ID needs 3 or more letters or numbers, without spaces."
       : !full && pages.length === 0
         ? "Tick at least one thing this person may open."
         : !full && usesServices && services.length === 0
@@ -133,21 +129,26 @@ export const StaffForm: React.FC<{
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus autoComplete="off" className={inputClass} />
         </label>
         {!person && (
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium text-slate-700">Login ID</span>
-            <input
-              type="email"
-              value={loginId}
-              onChange={(e) => {
-                setEmailTouched(true);
-                setEmail(e.target.value.trim().toLowerCase());
-              }}
-              maxLength={160}
-              autoComplete="off"
-              className={inputClass}
-            />
-            <span className="mt-1.5 block text-xs text-slate-500">Used only to sign in. It does not need a mailbox</span>
-          </label>
+          <div>
+            <label htmlFor="staff-login-id" className="mb-1.5 block text-[13px] font-medium text-slate-700">
+              Login ID
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="staff-login-id"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value.trim().toLowerCase())}
+                maxLength={160}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={busy}
+                className={inputClass}
+              />
+              <GenerateButton onClick={() => setLoginId(makeLoginId(name))} disabled={busy} />
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">Choose any ID, or generate one. Example: rahul or rahul.ops</p>
+          </div>
         )}
       </div>
 
