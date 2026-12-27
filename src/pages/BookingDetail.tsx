@@ -30,6 +30,7 @@ import {
 import { PaymentLinkCard } from "../components/bookings/PaymentLinkCard";
 import { PaymentOperationsSection } from "../components/bookings/PaymentOperationsSection";
 import { NotificationsSection } from "../components/bookings/NotificationsSection";
+import { WhoHasSeen } from "../components/bookings/WhoHasSeen";
 import {
   CustomerSection,
   FlightSection,
@@ -427,6 +428,7 @@ export const BookingDetail: React.FC = () => {
               }}
             />
           )}
+          <WhoHasSeen bookingRef={booking.bookingRef} />
           {!can("money") ? null : quoteOnly ? (
             <FinancialSection booking={booking} />
           ) : (

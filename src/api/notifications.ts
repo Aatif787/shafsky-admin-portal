@@ -52,6 +52,35 @@ export async function fetchBookingNotifications(
   }
 }
 
+/** One person or team number a WhatsApp message went to. */
+export interface MessagePerson {
+  name: string;
+  phone: string;
+  /** unknown: sent before the server began to keep these reports. */
+  state: "seen" | "delivered" | "sent" | "failed" | "unknown";
+  at: string | null;
+  reason: string;
+}
+
+export interface SeenMessage {
+  id: string;
+  title: string;
+  to: "team" | "customer";
+  sentAt: string | null;
+  people: MessagePerson[];
+}
+
+/** Who opened the WhatsApp messages of a booking: GET /api/notifications/admin/booking/{ref}/seen */
+export async function fetchWhoHasSeen(
+  bookingRef: string,
+  signal?: AbortSignal
+): Promise<{ messages: SeenMessage[] | null; error: string | null }> {
+  const res = await apiFetch<any>(`/api/notifications/admin/booking/${encodeURIComponent(bookingRef)}/seen`, { signal });
+  if (res.error) return { messages: null, error: parseApiError(res.status, res.error, "Could not load this list.").message };
+  const messages = res.data?.data?.messages ?? res.data?.messages;
+  return { messages: Array.isArray(messages) ? messages : [], error: null };
+}
+
 /**
  * Re-dispatches booking confirmation notifications (Email + WhatsApp):
  * POST /api/payments/admin/notifications/retry/{booking_ref}
