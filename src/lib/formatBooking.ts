@@ -128,9 +128,14 @@ export interface BookedService {
   airport: string;
   package: string;
   flight: string;
+  /** The moment at that airport. Empty when it is not known. */
+  at: string;
   when: string;
   terminal: string;
 }
+
+const clockAt = (at: string, parts: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", ...parts }).format(new Date(at));
 
 /** The services of a booking that has more than one, in the order of the trip. */
 export function bookedServices(booking: BookingRecord): BookedService[] {
@@ -139,6 +144,18 @@ export function bookedServices(booking: BookingRecord): BookedService[] {
   const title = (v: unknown) =>
     (safeText(v) || "").toLowerCase().replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   const order = ["Departure", "Transit", "Arrival"];
+  const main = title(meta.journey_type || meta.direction);
+  const hubTime = Array.isArray(meta.legs) ? safeText(meta.legs[0]?.time) : "";
+  // Each service has its own time. One is never shown with the time of another.
+  const moment = (r: Record<string, unknown>) => {
+    const service = title(r.service_type);
+    const text =
+      service === "Departure"
+        ? safeText(r.departure_time) || safeText(booking.departureTime)
+        : safeText(r.arrival_time) || (service === "Transit" ? hubTime : safeText(booking.arrivalTime));
+    const at = text && !/(Z|[+-]\d{2}:?\d{2})$/.test(text) ? `${text}+05:30` : text;
+    return at && !Number.isNaN(new Date(at).getTime()) ? at : "";
+  };
   return (rows || [])
     .filter((r) => r && typeof r === "object")
     .map((r) => ({
@@ -146,8 +163,11 @@ export function bookedServices(booking: BookingRecord): BookedService[] {
       airport: safeText(r.airport_code) || "",
       package: title(r.package),
       flight: safeText(r.flight_number) || "",
-      when: [safeText(r.travel_date), safeText(r.scheduled_time)].filter(Boolean).join(", "),
-      terminal: safeText(r.terminal) || "",
+      at: moment(r),
+      when: moment(r)
+        ? `${clockAt(moment(r), { day: "2-digit", month: "short", year: "numeric" })}, ${clockAt(moment(r), { hour: "2-digit", minute: "2-digit", hour12: false })} IST`
+        : [safeText(r.travel_date), safeText(r.scheduled_time)].filter(Boolean).join(", ") || "Time not known",
+      terminal: safeText(r.terminal) || (title(r.service_type) === main ? safeText(meta.terminal) : ""),
     }))
     .sort((a, b) => order.indexOf(a.service) - order.indexOf(b.service));
 }

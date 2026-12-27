@@ -8,7 +8,7 @@ import { AlertTriangle, CheckSquare, MessageCircle, Phone, Square } from "lucide
 import type { BookingRecord } from "../../types/dashboard";
 import { isBookingTestRecord } from "../../api/bookings";
 import { formatCurrencyINR } from "../../lib/dateUtils";
-import { buildWhatsAppUrl, formatServiceLabel, formatShortRef, safeText } from "../../lib/formatBooking";
+import { bookedServices, buildWhatsAppUrl, formatServiceLabel, formatShortRef, safeText } from "../../lib/formatBooking";
 import { enquiryRouteLabel } from "../../lib/bookingEnquiry";
 import {
   checkReason,
@@ -70,6 +70,22 @@ const Where: React.FC<{ booking: BookingRecord }> = ({ booking }) => {
       <div className="text-xs text-slate-700">
         <div className="break-words font-medium">{enquiryRouteLabel(booking)}</div>
         {flight && <div className="font-mono text-slate-500">{flight}</div>}
+      </div>
+    );
+  }
+  const several = bookedServices(booking);
+  if (several.length > 1) {
+    return (
+      <div className="text-xs text-slate-700">
+        {several.map((s) => (
+          <div key={`${s.service}-${s.airport}`} className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="text-[13px] font-semibold text-slate-900">{s.airport}</span>
+            <span>{s.service}</span>
+            <span className="tabular-nums">{s.at ? s.when.replace(/ \d{4},/, "").replace(" IST", "") : "time not known"}</span>
+            {s.terminal && <span className="text-slate-500">{/^\d/.test(s.terminal) ? `T${s.terminal}` : s.terminal}</span>}
+          </div>
+        ))}
+        <div className="mt-0.5 font-mono text-slate-700">{flight || "No flight number"}</div>
       </div>
     );
   }

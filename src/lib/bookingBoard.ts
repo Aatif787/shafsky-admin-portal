@@ -12,7 +12,7 @@
 
 import type { BookingRecord } from "../types/dashboard";
 import { isQuoteEnquiry } from "./bookingEnquiry";
-import { safeText } from "./formatBooking";
+import { bookedServices, safeText } from "./formatBooking";
 
 export type BoardView =
   | "check"
@@ -224,7 +224,10 @@ export function passengerCount(booking: BookingRecord): number {
 
 const TIMEZONE = "Asia/Kolkata";
 
+/** With several services this is the first of them: that is where the team has to be first. */
 export function journeyType(booking: BookingRecord): string {
+  const first = bookedServices(booking)[0];
+  if (first) return first.service.toUpperCase();
   const meta = booking.metadataJson || {};
   const raw = (safeText(meta.journey_type) || safeText(meta.direction)).toUpperCase();
   return ["ARRIVAL", "DEPARTURE", "TRANSIT"].includes(raw) ? raw : "";
@@ -237,7 +240,7 @@ export function serviceMoment(booking: BookingRecord): { at: Date; hasTime: bool
     journeyType(booking) === "ARRIVAL"
       ? booking.arrivalTime || booking.departureTime
       : booking.departureTime || booking.arrivalTime;
-  const candidates = [scheduled, meta.service_date, meta.flight_date, meta.travel_date];
+  const candidates = [bookedServices(booking)[0]?.at, scheduled, meta.service_date, meta.flight_date, meta.travel_date];
   for (const candidate of candidates) {
     const text = safeText(candidate);
     if (!text) continue;
@@ -287,11 +290,19 @@ export function formatServiceTime(booking: BookingRecord): string {
 
 /** The airport where the service happens, not the start of the route. */
 export function serviceAirport(booking: BookingRecord): string {
+  const first = bookedServices(booking)[0];
+  if (first?.airport) return first.airport.toUpperCase();
   const meta = booking.metadataJson || {};
   const stated = safeText(meta.service_airport) || safeText(meta.transit_hub);
   if (stated) return stated.toUpperCase();
   const code = journeyType(booking) === "ARRIVAL" ? booking.destCode : booking.originCode;
   return safeText(code || booking.originCode || booking.destCode).toUpperCase();
+}
+
+/** Every airport where this booking has a service. */
+export function serviceAirports(booking: BookingRecord): string[] {
+  const several = bookedServices(booking).map((s) => s.airport.toUpperCase()).filter(Boolean);
+  return several.length ? several : [serviceAirport(booking)];
 }
 
 /* ── Search, order, text ──────────────────────────────────── */
@@ -375,13 +386,17 @@ export function bookingAsText(booking: BookingRecord, serviceLabel: string): str
   const meta = booking.metadataJson || {};
   const people = getPassengers(booking);
   const time = formatServiceTime(booking);
+  const several = bookedServices(booking);
   const route = [booking.originCode, booking.destCode].map(safeText).filter(Boolean).join(" → ");
   const requests = safeText(booking.notes).replace(/\[TEST_BOOKING\]/g, "").trim();
   return [
     `Booking: ${booking.bookingRef}`,
     `Service: ${serviceLabel}`,
-    `When: ${formatServiceDay(booking)}${time ? `, ${time} IST` : ""}`,
-    serviceAirport(booking) &&
+    ...(several.length
+      ? several.map((s) => `${s.service} at ${s.airport}: ${s.when}`)
+      : [`When: ${formatServiceDay(booking)}${time ? `, ${time} IST` : ""}`]),
+    !several.length &&
+      serviceAirport(booking) &&
       `Airport: ${serviceAirport(booking)}${journeyType(booking) ? ` (${journeyType(booking).toLowerCase()})` : ""}`,
     safeText(meta.terminal) && `Terminal: ${safeText(meta.terminal)}`,
     safeText(booking.flightNum) && `Flight: ${safeText(booking.flightNum)}${route ? `, ${route}` : ""}`,

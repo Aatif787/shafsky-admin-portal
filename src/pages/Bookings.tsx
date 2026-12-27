@@ -13,7 +13,7 @@ import {
   dayGroup,
   matchesSearch,
   parseBoardView,
-  serviceAirport,
+  serviceAirports,
   serviceGroup,
   serviceMoment,
   type BoardView,
@@ -116,7 +116,7 @@ export const Bookings: React.FC = () => {
   }, [notLoaded, query, searchServer]);
 
   const airports = useMemo(
-    () => [...new Set(board.bookings.map(serviceAirport).filter((a) => a.length === 3))].sort(),
+    () => [...new Set(board.bookings.flatMap(serviceAirports).filter((a) => a.length === 3))].sort(),
     [board.bookings]
   );
 
@@ -124,7 +124,7 @@ export const Bookings: React.FC = () => {
     const start = from ? new Date(`${from}T00:00:00+05:30`).getTime() : null;
     const end = to ? new Date(`${to}T23:59:59+05:30`).getTime() : null;
     return board.bookings.filter((b) => {
-      if (airport && serviceAirport(b) !== airport) return false;
+      if (airport && !serviceAirports(b).includes(airport)) return false;
       if (start !== null || end !== null) {
         const at = serviceMoment(b)?.at.getTime();
         if (at === undefined) return false;

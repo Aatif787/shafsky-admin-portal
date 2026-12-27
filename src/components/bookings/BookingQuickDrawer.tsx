@@ -37,6 +37,7 @@ import { FlightCheck } from "./FlightCheck";
 import {
   buildWhatsAppUrl,
   formatRouteDisplay,
+  bookedServices,
   formatServiceLabel,
   formatShortRef,
   safeText,
@@ -106,6 +107,7 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
   const people = getPassengers(booking);
   const total = passengerCount(booking);
   const time = formatServiceTime(booking);
+  const several = bookedServices(booking);
   const reason = checkReason(booking);
   const request = requestDetails(booking);
   const paymentId =
@@ -420,13 +422,22 @@ export const BookingQuickDrawer: React.FC<BookingQuickDrawerProps> = ({
                 {time && `, ${time} IST`}
               </Row>
               <Row label="Service">{airport ? formatServiceLabel(booking) : safeText(booking.serviceType) || formatServiceLabel(booking)}</Row>
-              {airport && (
+              {airport && several.length > 1 && (
+                <Row label="Each service">
+                  {several.map((s) => (
+                    <span key={`${s.service}-${s.airport}`} className="block">
+                      {s.service} {s.airport}, {s.when}
+                    </span>
+                  ))}
+                </Row>
+              )}
+              {airport && several.length < 2 && (
                 <Row label="Service airport">
                   {serviceAirport(booking) || "Not given"}
                   {journeyType(booking) && ` (${journeyType(booking).toLowerCase()})`}
                 </Row>
               )}
-              {safeText(booking.metadataJson?.terminal) && (
+              {several.length < 2 && safeText(booking.metadataJson?.terminal) && (
                 <Row label="Terminal">{safeText(booking.metadataJson?.terminal)}</Row>
               )}
               <Row label="Route">
