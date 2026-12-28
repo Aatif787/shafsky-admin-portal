@@ -16,6 +16,7 @@ import { ContactSettings } from "./pages/ContactSettings";
 import { WhatsAppNotificationSettings } from "./pages/WhatsAppNotificationSettings";
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
+import { Earnings } from "./pages/Earnings";
 import { Staff } from "./pages/Staff";
 import { NewBooking } from "./pages/NewBooking";
 import { PaymentLinks } from "./pages/PaymentLinks";
@@ -175,6 +176,15 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute need="super">
                 <Staff />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/earnings"
+            element={
+              <ProtectedRoute need="super">
+                <Earnings />
               </ProtectedRoute>
             }
           />

@@ -10,6 +10,7 @@ import {
   KeyRound,
   Copy,
   History,
+  IndianRupee,
   Link2,
   Plus,
   Users,
@@ -53,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, backendLive }
     {
       title: "Desks",
       items: [
+        ...(superAdmin ? [{ name: "Earnings", path: "/earnings", icon: IndianRupee }] : []),
         ...(can("operations") ? [{ name: "Live Operations", path: "/operations", icon: Radio }] : []),
         ...(can("payment_links") ? [{ name: "Payment Links", path: "/payment-links", icon: Link2 }] : []),
         ...(can("charter") ? [{ name: "Charter Desk", path: "/charter", icon: Plane }] : []),

@@ -8,7 +8,9 @@ import { RecentActivity } from "../components/dashboard/RecentActivity";
 import { BoardList } from "../components/bookings/BoardList";
 import { useBookingBoard } from "../context/BookingBoardContext";
 import { useBookingActions } from "../hooks/useBookingActions";
-import { formatCurrencyINR } from "../lib/dateUtils";
+import { getEarnings, type Earnings } from "../api/earnings";
+import { formatCurrencyINR, formatOperationalDate } from "../lib/dateUtils";
+import { rupees } from "../lib/money";
 import { formatRelativeSync } from "../lib/formatBooking";
 import {
   byNewest,
@@ -27,17 +29,20 @@ export const Dashboard: React.FC = () => {
   const { can, user } = useAuth();
   const seesMoney = can("money");
   const seesLog = !user?.access;
+  const seesEarnings = can("super");
   const [income, setIncome] = useState<number | null>(null);
+  const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
 
   const loadExtra = useCallback(async () => {
+    if (seesEarnings) void getEarnings().then((res) => res.data && setEarnings(res.data));
     const [today, recent] = await Promise.all([
       seesMoney ? fetchIncomeToday() : null,
       seesLog ? fetchAuditLogs() : [],
     ]);
     setIncome(today);
     setLogs(recent);
-  }, [seesMoney, seesLog]);
+  }, [seesMoney, seesLog, seesEarnings]);
 
   useEffect(() => {
     loadExtra();
@@ -160,6 +165,26 @@ export const Dashboard: React.FC = () => {
             {board.error}
           </span>
         </div>
+      )}
+
+      {earnings && (
+        <Link
+          to="/earnings"
+          className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400"
+        >
+          <span>
+            <span className="block text-[13px] font-medium text-slate-600">Total earnings</span>
+            <span className="mt-1 block text-3xl font-semibold tabular-nums text-slate-900">{rupees(earnings.total.earned)}</span>
+            {earnings.firstBookingAt && (
+              <span className="mt-1 block text-xs text-slate-500">
+                Since the first booking on {formatOperationalDate(earnings.firstBookingAt)}, after refunds
+              </span>
+            )}
+          </span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[13px] font-medium text-[#0c4a5b]">
+            See details <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </Link>
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

@@ -50,6 +50,10 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     title: "WhatsApp Routing",
     subtitle: "Configure department alerts and staff WhatsApp recipients",
   },
+  "/earnings": {
+    title: "Earnings",
+    subtitle: "All the money received since the first booking",
+  },
   "/payments": {
     title: "Payments",
     subtitle: "Review payment status and transaction reconciliation",
